@@ -1,6 +1,6 @@
 # DAILY-WORK.md — Converza go-live status
 
-> **Last updated:** 2026-11-27  
+> **Last updated:** 2026-11-28  
 > **Owner:** Chetan (platform) · AI agent (execution)  
 > **Source of truth:** this file + `docs/GO-LIVE-RUNBOOK.md` (steps) + `docs/plan-margins.md` (pricing)
 
@@ -487,4 +487,66 @@ remaining six lifecycle tests cascade into `P2025` / `P2003`.
 broker token expecting `status: "created"` and `rawPayload.matchedBy: "recipient"` → one real Gmail
 auto-forward (needs a 2nd broker account; the Gmail confirmation link lands in Converza's inbox and
 must be clicked manually).
+
+---
+
+## 2026-11-28 ~19:00 IST — Deploy verified live, webhook secured, admin moved to support@
+
+**PR #1 merged, deploy confirmed.** `main` = `1611750`; CI "Converza CI/CD" on that commit finished
+**success** (all jobs, including the previously red E2E). Production evidence that Render actually
+rebuilt: `GET /api/v1/webhooks/email/status` now returns a `secured` field — that field only exists in
+the new build. So no Manual Deploy was needed; the merge auto-deployed.
+
+**Webhook now requires the shared secret.** `EMAIL_WEBHOOK_SECRET` was added in Render → the status
+endpoint flipped from `"secured": false` to `"secured": true`. Verified live:
+
+| request | result |
+|---|---|
+| POST `/webhooks/email/incoming` with no secret | `401` |
+| POST with a wrong secret | `401` |
+| POST with the right secret | reaches ingestion |
+
+Before this, anyone who learned the URL could create billable leads. That hole is closed.
+`FORWARDING_DOMAIN` was deliberately left **empty** — empty plus-addresses the polled mailbox
+(`…+token@gmail.com`), which is deliverable with zero DNS work; setting it to `converza.tech` would
+hand out addresses that bounce until a catch-all exists.
+
+**Admin login did not exist and could not be guessed.** `admin@converza.tech` is hardcoded in
+`ensureAdmin()` (`server/src/index.ts`) and `prisma/seed.ts`. Two possible passwords: the seed's
+`admin123!A` (tested against production → **401**, so the seed never ran) or the first-boot random
+`crypto.randomUUID()` password, which is printed **once** in the Render logs and was long gone.
+Resolution chosen: keep the account, move it to the mailbox the owner actually reads —
+`support@converza.tech`.
+
+- DB reachable from this machine via the Supabase pooler (`DATABASE_URL_PRISMA`, port 6543,
+  `pgbouncer=true`). Confirmed **one** admin (`admin@converza.tech`, created 2026-08-18) and that
+  `support@converza.tech` is **not** a client row (forgot-password checks `client` before `admin`, so
+  a same-email client would have shadowed it).
+- Updated via Prisma: `email → support@converza.tech`, fresh bcrypt(12) hash, reset token cleared.
+- Verified: admin login with `support@converza.tech` → **200**; old `admin@converza.tech` → **401**.
+
+**Live routing test — passed.** Real broker `sarveshharmalkar1234@gmail.com` (Gs Techno, PRO) was
+`PAST_DUE`, and the email path returns `{"status":"ignored","reason":"inactive"}` for anything not
+`TRIAL`/`ACTIVE` (a cancelled broker must not burn AI credits). For the test only, the client was
+flipped to `TRIAL`, the webhook called with a real token, then **restored to `PAST_DUE`** immediately;
+the test lead was deleted afterwards so it cannot auto-call later.
+
+- Response: `{"status":"created","leadId":"…"}`
+- Lead row: parsed `Priya Sharma` / `+919876512340` / budget `85 L` / `Whitefield`,
+  `source: "email_forward"`, `rawPayload.matchedBy: "recipient"`,
+  `rawPayload.inboundToken: "8qhrqd3qec"` → identity came from the **address**, not the sender.
+- Control test with an unknown token → `{"status":"ignored","reason":"no_broker"}` — no fallback to
+  "any broker".
+
+**Nit found:** that lead recorded `portalSource: "sms_forward"` for an *email* (the detector labels the
+channel, not the portal). Cosmetic, but it will look wrong in the UI — worth a small fix.
+
+**Still open (in priority order):**
+1. **Redis — `REDIS_URL` unset**, `/health` → `redis: degraded`, warning "Leads will be ingested but
+   NEVER called". Email forwarding now works but nothing will dial the lead. Biggest remaining gap.
+2. Verify the IMAP poller: needs `IMAP_HOST` + `IMAP_USER` + `IMAP_PASS` **all three**; check Render
+   logs for `IMAP: mailbox scanned` vs `IMAP email pull skipped`.
+3. Visual pass on the palette-swept dashboard/admin pages — never opened in a browser.
+4. Revoke the GitHub PAT used for the push/merge, and consider rotating the Supabase DB password
+   (it was pasted into chat) plus `EMAIL_WEBHOOK_SECRET` if desired.
 
