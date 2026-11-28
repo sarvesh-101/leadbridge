@@ -550,3 +550,20 @@ channel, not the portal). Cosmetic, but it will look wrong in the UI — worth a
 4. Revoke the GitHub PAT used for the push/merge, and consider rotating the Supabase DB password
    (it was pasted into chat) plus `EMAIL_WEBHOOK_SECRET` if desired.
 
+
+---
+
+## 2026-11-28 ~22:00 IST — Admin browser login confirmed working ✅
+
+Server side had already been proven healthy (`POST /auth/admin/login` → 200 + `user.role: "admin"`,
+CORS open for `https://leadbridge-seven.vercel.app`, `/auth/admin/login` present in the deployed
+chunk). The remaining failure was purely client-side — **Chrome autofill kept submitting the old
+`admin@converza.tech` password** into the form.
+
+Owner resolved it in the browser and **is now logged in as admin.** Credentials in use:
+`support@converza.tech`. (Password not recorded here; reset via `/auth/forgot-password` any time —
+that mailbox is on Hostinger and SMTP is configured.)
+
+This unblocks the admin spike: plan/status changes on real clients, admin dashboards, queues, credits.
+Note: the real frontend is `https://leadbridge-seven.vercel.app`. `converza.tech` / `www.converza.tech`
+are still a **parked Hostinger placeholder page**, not the app.
