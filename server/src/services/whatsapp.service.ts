@@ -28,11 +28,23 @@ const whatsappApi = axios.create({
   timeout: 10000,
 });
 
+export interface WhatsAppSendResult {
+  messageId: string | null;
+  /** Meta's human-readable reason when the send was rejected. */
+  error: string | null;
+  /** Meta error code (131047 = outside 24h window, 131030 = recipient not allowed, …). */
+  code: number | null;
+}
+
 /**
  * Send a plain text WhatsApp message.
- * Uses the text body directly — no template approval needed for under-1024-char messages.
+ * Uses the text body directly — no template approval needed for under-1024-char messages
+ * *inside* a 24-hour customer service window; business-initiated messages outside it need a template.
+ *
+ * Accepting a message is not delivering it: Meta answers with a message id and reports the real
+ * delivery outcome later, on the webhook (see `routes/webhooks/whatsapp.ts`).
  */
-export async function sendTextMessage(params: SendMessageParams): Promise<string | null> {
+export async function sendTextMessageWithResult(params: SendMessageParams): Promise<WhatsAppSendResult> {
   try {
     const response = await whatsappApi.post<WhatsAppResponse>("/messages", {
       messaging_product: "whatsapp",
@@ -45,17 +57,34 @@ export async function sendTextMessage(params: SendMessageParams): Promise<string
     const messageId = response.data.messages?.[0]?.id || null;
     logger.info(
       { to: params.to, messageId, recipientType: params.recipientType },
-      "WhatsApp message sent"
+      "WhatsApp message accepted by Meta"
     );
 
-    return messageId;
+    return { messageId, error: null, code: null };
   } catch (error: any) {
+    const metaError = error.response?.data?.error;
+    const message = metaError?.message || error.message;
     logger.error(
-      { err: error.response?.data?.error?.message || error.message, to: params.to },
+      {
+        err: message,
+        code: metaError?.code ?? null,
+        subcode: metaError?.error_subcode ?? null,
+        fbtraceId: metaError?.fbtrace_id ?? null,
+        to: params.to,
+      },
       "WhatsApp send failed"
     );
-    return null;
+    return { messageId: null, error: message, code: metaError?.code ?? null };
   }
+}
+
+/**
+ * Send a plain text WhatsApp message.
+ * Returns the message id, or null when Meta rejected the send — callers use null to fall back to
+ * SMS or email. Use `sendTextMessageWithResult` when the failure reason matters.
+ */
+export async function sendTextMessage(params: SendMessageParams): Promise<string | null> {
+  return (await sendTextMessageWithResult(params)).messageId;
 }
 
 /**

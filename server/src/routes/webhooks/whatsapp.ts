@@ -3,6 +3,77 @@ import { verifyWebhook } from "../../services/whatsapp.service";
 import { handleIncomingMessage } from "../../services/whatsapp-chatbot.service";
 import { logger } from "../../utils/logger";
 
+interface WhatsAppStatus {
+  id: string;
+  status: string;
+  recipient_id?: string;
+  errors?: Array<{ code?: number; title?: string; message?: string; error_data?: { details?: string } }>;
+}
+
+/**
+ * Persist Meta's delivery receipts. Before this, a receipt was acknowledged and thrown away, so a
+ * message Meta accepted and then failed to deliver stayed "sent" in the database forever — which is
+ * exactly how a broken WhatsApp number stays invisible.
+ */
+async function recordDeliveryStatuses(
+  fastify: FastifyInstance,
+  statuses: WhatsAppStatus[]
+): Promise<void> {
+  for (const update of statuses) {
+    if (!update?.id) continue;
+
+    const firstError = update.errors?.[0];
+    const reason =
+      update.status === "failed"
+        ? firstError?.title || firstError?.message || "Message failed"
+        : null;
+
+    logger.info(
+      { waMessageId: update.id, status: update.status, code: firstError?.code, reason },
+      "WhatsApp delivery status"
+    );
+
+    if (update.status === "read") {
+      await fastify.prisma.ownerNotification.updateMany({
+        where: { waMessageId: update.id },
+        data: { status: "read", readAt: new Date() },
+      });
+      await fastify.prisma.customerNotification.updateMany({
+        where: { waMessageId: update.id },
+        data: { status: "read" },
+      });
+    } else if (update.status === "delivered" || update.status === "failed") {
+      await fastify.prisma.ownerNotification.updateMany({
+        where: { waMessageId: update.id },
+        data: { status: update.status },
+      });
+      await fastify.prisma.customerNotification.updateMany({
+        where: { waMessageId: update.id },
+        data: { status: update.status },
+      });
+
+      if (reason) {
+        await fastify.prisma.auditLog
+          .create({
+            data: {
+              action: "WHATSAPP_DELIVERY_FAILED",
+              resourceType: "WHATSAPP_MESSAGE",
+              resourceId: update.id,
+              status: "failure",
+              errorMessage: reason,
+              metadata: {
+                code: firstError?.code ?? null,
+                details: firstError?.error_data?.details ?? null,
+                recipient: update.recipient_id ?? null,
+              },
+            },
+          })
+          .catch(() => undefined);
+      }
+    }
+  }
+}
+
 /**
  * WhatsApp Cloud API Webhook.
  *
@@ -30,11 +101,15 @@ export default async function whatsappWebhookRoutes(fastify: FastifyInstance) {
   fastify.post("/webhooks/whatsapp", async (request: FastifyRequest, reply: FastifyReply) => {
     const body = request.body as Record<string, any>;
 
-    // Meta sends a status update for verification — acknowledge quickly
-    if (
-      body.entry?.[0]?.changes?.[0]?.value?.statuses
-    ) {
-      // Status update (delivery receipt, read receipt) — just acknowledge
+    // Delivery / read / failure receipts for messages we sent (sent, delivered, read, failed).
+    // These are the only place Meta reports that an accepted message never reached the handset.
+    const statuses = body.entry?.[0]?.changes?.[0]?.value?.statuses;
+    if (statuses) {
+      setImmediate(() => {
+        recordDeliveryStatuses(fastify, statuses).catch((err) => {
+          logger.error({ err: err.message }, "WhatsApp status handling error");
+        });
+      });
       return reply.status(200).send({ status: "ok" });
     }
 

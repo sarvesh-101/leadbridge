@@ -3,7 +3,7 @@ import { config } from "../config";
 import { logger } from "../utils/logger";
 import { NotificationJob } from "./queues";
 import { getSharedRedisOptions } from "../utils/redis-health";
-import { sendTextMessage } from "../services/whatsapp.service";
+import { sendTextMessageWithResult } from "../services/whatsapp.service";
 import { sendSms } from "../services/sms.service";
 import { sendEmail } from "../services/email.service";
 import { canSendToRecipient } from "../utils/whatsapp-rate-limiter";
@@ -241,11 +241,39 @@ const notificationWorker = new Worker<NotificationJob>(
     await canSendToRecipient(toNumber);
 
     // ─── Primary: Send via WhatsApp ─────────────────────────────────
-    let waMessageId = await sendTextMessage({
+    const waResult = await sendTextMessageWithResult({
       to: toNumber,
       text: messageText,
       recipientType: recipient,
     });
+    let waMessageId = waResult.messageId;
+
+    // Meta rejecting the send is invisible otherwise: the job still completes and the fallbacks
+    // run, so record which reason was given (and which code) before trying SMS.
+    if (!waMessageId) {
+      job.log(
+        `WhatsApp failed for ${recipient}: ${waResult.error || "unknown error"}` +
+          (waResult.code ? ` (code ${waResult.code})` : "")
+      );
+      await prisma.auditLog
+        .create({
+          data: {
+            clientId,
+            action: "WHATSAPP_SEND_FAILED",
+            resourceType: recipient === "owner" ? "OWNER_NOTIFICATION" : "CUSTOMER_NOTIFICATION",
+            resourceId: leadId || clientId,
+            status: "failure",
+            errorMessage: waResult.error || "Unknown WhatsApp failure",
+            metadata: {
+              to: toNumber,
+              type,
+              recipient,
+              code: waResult.code,
+            },
+          },
+        })
+        .catch(() => undefined);
+    }
 
     // ─── Fallback 1: Send via SMS if WhatsApp failed ───────────────
     if (!waMessageId && config.MESSAGEBIRD_API_KEY) {
