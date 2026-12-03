@@ -1,6 +1,6 @@
 # DAILY-WORK.md — Converza go-live status
 
-> **Last updated:** 2026-12-03  
+> **Last updated:** 2026-12-04  
 > **Owner:** Chetan (platform) · AI agent (execution)  
 > **Source of truth:** this file + `docs/GO-LIVE-RUNBOOK.md` (steps) + `docs/plan-margins.md` (pricing)
 
@@ -12,18 +12,20 @@
 it is ticked or explicitly deferred. Tick a box only when its *verification* line has actually been
 run, not when the code is written. Add a dated entry below when an item completes.
 
-**Where we are (2026-12-03, verified live):** the admin console is finished and guarded — 36/36
-`scripts/admin-smoke.cjs` checks pass against production. But production holds **12 client rows,
-all of them the owner's own test accounts** (11 obvious fixtures +
-`Gs Techno` = `sarveshharmalkar1234@gmail.com`, PRO/unlimited). MRR ₹0, 0 webhook events in 24h,
-`/admin/queues/stats` → `available: false`. **No lead has ever been dialed in production** — the
-remaining work is making the product function and selling it, not more admin features.
+**Where we are (2026-12-04, verified live):** the admin console is finished, fixed and guarded — the
+nine defect fixes are deployed and 36/36 `scripts/admin-smoke.cjs` checks pass against production.
+The one functional blocker left is Redis: `/health` is `degraded`, `/admin/queues/stats` is
+`available: false`, so leads are stored but never dialed. Production holds **12 client rows**, all of
+them the owner's own test accounts (11 obvious fixtures + `Gs Techno` =
+`sarveshharmalkar1234@gmail.com`, PRO/unlimited). MRR ₹0, 0 webhook events in 24h. **No lead has ever
+been dialed in production** — the remaining work is making the product function and selling it, not
+more admin features.
 
-- [ ] **1. Ship the nine admin fixes.** Commit and push to `main`; Render auto-deploys on push.
-  - Done when: new build is live and `scripts/admin-smoke.cjs` still passes 36/36.
-  - Then spot-check the fixes themselves: `/admin/system/health` must stop claiming
-    `redis: "healthy"` (it contradicts `/admin/queues/stats`), and cancelling a client must cancel
-    its Razorpay mandate before touching local rows (502 + no local change if Razorpay refuses).
+- [x] **1. Ship the nine admin fixes.** ✅ 2026-12-04 — pushed `0b56571`, Render deploy confirmed
+  live, smoke **36/36 PASS**. `/admin/system/health` now returns `status: degraded`,
+  `redis: "not_configured"`, so it no longer contradicts `/admin/queues/stats: available false`.
+  ⚠️ The *other* spot-check (cancelling a client cancels its Razorpay mandate first) was **not** run
+  against production — it would cancel a real subscription. Covered by the 8 regression tests only.
 
 - [ ] **2. Give the API a Redis (`REDIS_URL`).** The single functional blocker: without it BullMQ has
   no backend, so incoming leads are stored but never dialed, and campaigns / reminders / webhook
@@ -713,3 +715,48 @@ resolve). The audit found defects that would have made the console lie or break 
 now also honestly reported by the admin dashboard), 2) verify the IMAP poller env, 3) visual pass
 on dashboard/admin pages, 4) revoke the GitHub PAT / rotate the Supabase password and
 `EMAIL_WEBHOOK_SECRET`, 5) email leads still record `portalSource: "sms_forward"` (cosmetic).
+
+---
+
+## 2026-12-04 03:15 IST — Go-live step 1 DONE: nine admin fixes deployed + verified live ✅
+
+**Pushed.** `main` was 3 commits ahead (`0b56571` plus docs-only `773dfc5`, `070fcad`).
+`git push` now succeeds; `origin/main` = `0b56571` and the branch is 0/0 against origin.
+
+**Pushing needed a classic token, not a fine-grained one.** Two fine-grained PATs were rejected with
+`403 Permission to sarvesh-101/leadbridge.git denied to sarvesh-101`. A write probe against the API
+(`POST /repos/.../git/refs`, temp tag, deleted again) returned `Resource not accessible by personal
+access token`, which pins it to the token's permissions rather than branch protection or a bad
+username. Both tokens had **Contents: Read** only, and *regenerating* a fine-grained token copies its
+existing permissions — so the second attempt could never have worked. A classic PAT with the `repo`
+scope pushed on the first try.
+
+Gotcha worth remembering: `GET /repos/:owner/:repo` reported `permissions.push: true` for a token that
+could not push. That block reflects the *authenticated user's* rights on the repo, not what the token
+is allowed to do — do not use it to diagnose PAT failures. (`git ls-remote` succeeding while `push`
+403s is the reliable signature of "Contents: Read".)
+
+Tokens were passed inline with `-c credential.helper=` so nothing was written to `.git/config` or a
+credential store; `origin` is still the plain `https://github.com/sarvesh-101/leadbridge.git`.
+
+**Deploy verified.** Render rebuilt on push; the new build was live ~2 min later. There is no
+build-hash endpoint, so it was detected behaviourally on `/admin/system/health`:
+
+| endpoint | old build | new build |
+| --- | --- | --- |
+| `/admin/system/health` | `status: healthy`, `redis: "healthy"` | `status: degraded`, `redis: "not_configured"` |
+| `/admin/queues/stats` | `available: false` | `available: false` (still correct — no `REDIS_URL`) |
+
+The old build claimed a healthy Redis while the queue endpoint said there was none. That
+contradiction is gone, which is the live proof the rewritten health check works.
+
+**Smoke re-run on the new build: 36/36 PASS, exit 0** — 33 read-only admin endpoints + 3 per-client
+endpoints all 200, `/admin/dashboard` 401 without a token (the anonymous guard probe included).
+
+**Not verified live:** mandate-cancel-before-deactivate. Exercising it on production would cancel a
+real Razorpay subscription, so it stays covered by the 8 regression tests and should be re-checked the
+first time a real client is cancelled.
+
+**Next:** step 2 — create the Render Key Value with `maxmemory-policy = noeviction` in the **same
+region** as the API service, then set `REDIS_URL` to its internal URL. Every remaining step is
+blocked on it.
