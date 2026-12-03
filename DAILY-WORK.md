@@ -55,10 +55,19 @@ product function and selling it, not more admin features.
   - Done when: one lead traverses the whole path and shows up correctly in the client dashboard and
     in `/admin/calls`. This is the real acceptance test; every admin number is untrustworthy until
     it passes.
+  - **In progress 2026-12-04 04:45 IST:** sandbox is `Gs Techno` (`PAST_DUE → TRIAL`, the only account
+    with an AI agent + caller ID), webhook source `Manual Test` created, lead
+    `cmx85yalh00047suvjmji1eyt` (`+919892265916`) ingested. Queue verified `delayed → completed` +
+    re-delayed: the dial lands **09:00–09:30 IST**. Answer the phone; then revert the sandbox to
+    `PAST_DUE` / original `trialEndsAt`. See the 04:45 IST entry for the two ingest traps (30-day
+    phone dedupe; the `ACTIVE`-would-be-swept hazard).
 
 - [ ] **4. Clear the test accounts.** Now safe — the fixed `DELETE /admin/clients/:id` cancels
   provider subscriptions *before* deleting. Keep one sandbox account.
   - Done when: admin MRR / growth / churn reflect reality instead of averaging fixtures.
+  - ⚠️ Reality check (2026-12-04): 10 of the 12 accounts are **already `CANCELLED`**, `DELETE` only
+    re-sets that status, and `scripts/cleanup-test-clients.ts` matches **none** of them (stale
+    hard-coded names) so it is a no-op. Actual removal = delete by explicit id; not done yet.
 
 - [ ] **5. First real customer through live Razorpay.** Keys are live, the trial bug is fixed, the
   admin cancel + credit-note path is correct; nobody has paid yet. Trial → mandate → first charge →
@@ -899,3 +908,82 @@ still throws; a lead-backed owner job still uses the lead's name and phone.
 sends a real, misleading WhatsApp, so it is deliberately left for the owner to approve.
 
 **Next:** deploy this fix, then step 3 (one lead end-to-end).
+
+---
+
+## 2026-12-04 04:45 IST — Owner-notification fix proven live; step 3 sandbox prepared and lead queued
+
+**The retry proved the fix (owner approved the message).** `POST /admin/queues/notification/retry`
+returned `{"message":"Retried 1 jobs in 'notification' queue","retried":1}`. 12 s later the queue
+read:
+
+```json
+{"name":"notification","waiting":0,"active":0,"delayed":0,"failed":0,
+ "completed":1,"paused":false,"total":0,"latestError":null}
+```
+
+`failed: 0, completed: 1` on the job that had failed every attempt since it was first enqueued. That
+closes the loop the 04:15 entry left open: the deployed worker accepts a lead-less owner
+notification and the WhatsApp provider call does not throw. Delivery to the handset itself still
+needs a human look at the phone — provider acceptance is not proof of receipt.
+
+### Step 3 sandbox — only one account *can* dial
+
+Read from production before choosing a sandbox:
+
+| account | planStatus | AI agent | caller ID |
+| --- | --- | --- | --- |
+| `Gs Techno` `cmszxtsl40002nzwckak3fk7i` | PAST_DUE | `215996` | `phoneId 2860` |
+| `Diag Check` | PAST_DUE | none | none |
+| other 10 fixtures | CANCELLED | none | none |
+
+`call.worker.ts` throws `Client <id> has no AI agent configured` when `omniAgentId` and
+`omnidimensionAgentId` are both empty, so **`Gs Techno` is the only account in production that can
+place a call at all.** Ingest also rejects non-`TRIAL`/`ACTIVE` with `402 Account inactive`, so the
+status had to change.
+
+**`PAST_DUE → TRIAL`, not `ACTIVE`** — deliberately. `Gs Techno` still holds `razorpaySubId
+sub_U2k0f52sfZdEmO` and a **`PENDING`** Subscription row (₹707.99 Pro, created 2026-11-21, zero
+Payment rows). `cron/unpaid-activation.ts` sweeps `planStatus: ACTIVE` + `razorpaySubId != null` +
+a live-looking subscription with no successful charge, **hourly at `:05`**. Setting `ACTIVE` would
+have demoted the account within the hour and fired a suspension WhatsApp mid-test. `TRIAL` is
+invisible to that sweep and to dunning (already at step 3 for this account, so it skips).
+`trialEndsAt` was pushed to 2026-12-06 so `cron/trial-expiry.ts` (`0 8 * * *` **UTC** = 13:30 IST)
+cannot flip it either. Revert to `PAST_DUE` after the test.
+
+**Webhook source created** without touching the demo password (a Prisma insert with the same fields
+the `POST /client/settings/webhooks` route writes; the token comes from the column default):
+source `Manual Test` `cmx85sxy00002n6fpbdzqfzwt`, parser `{"name":"name","phone":"phone"}` so it
+uses `parseWithMapping` instead of a name-keyed parser. Verified with an empty body —
+`400 {"error":"Invalid phone number"}` proves the token resolves and the status gate passes without
+creating a lead.
+
+### Ingest run — and two traps it exposed
+
+**Trap 1: 30-day phone dedupe.** The first attempt with the account's own number returned `200` with
+`duplicate: true` and the *2026-11-21* lead — `lead-ingestion.service.ts` dedupes by phone over 30
+days. Nothing was created and no call was queued. All numbers this account has ever used were listed;
+`+919892265916` (last seen 2026-10-28) is outside the window, so the real test used it.
+
+**Trap 2 (checked, not a bug):** the out-of-window branch calls `enqueueCall` again for the same
+`jobId` while the current job is still active. `safeAdd` does `q.add(jobId, data, {delay})` — that
+`jobId` is the job **name**, no custom id is set, so BullMQ does not dedupe the re-queue. Verified
+empirically below.
+
+**Result:** lead `cmx85yalh00047suvjmji1eyt` created, `status: PENDING`, `duplicate: false`,
+`source: "Manual Test"`. `call` queue → `delayed: 1` at 23:06Z (the 10-minute first-call gate).
+At **23:16:25Z**: `{"delayed":1,"completed":1,"failed":0}` — the original job ran at 23:15:54Z,
+found the window closed (05:15 IST), re-queued itself with window-start + 0–30 min jitter and exited.
+One job delayed for the **09:00–09:30 IST** window; nothing dropped, nothing dialed at 5 a.m.
+
+### Still open
+
+- The dial itself (09:00–09:30 IST). All 11 historical leads on this account are `NO_ANSWER` — not one
+  ever connected, so a second no-answer would point at the agent/caller-ID leg, not at scheduling.
+- Step 4 is smaller than the plan claims: 10 of 12 accounts are already `CANCELLED`, `DELETE` only
+  sets that status again, and **`scripts/cleanup-test-clients.ts` matches none of the 12** (its
+  hard-coded list is `Demo Real Estate`, `Prime Realty`, `Test Realty`, `GsTechno`, `GsTechno
+  Telecom`), so it would print "No test/demo clients found" and change nothing. Real cleanup needs
+  deletion by explicit id, deliberately not done before step 3 passes.
+- `Gs Techno` is `TRIAL` with `trialEndsAt` 2026-12-06 — **revert both** after the test so a sandbox
+  account never counts as live MRR.
