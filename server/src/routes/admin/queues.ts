@@ -3,8 +3,14 @@
  *
  * Exposes BullMQ queue depths, job counts, and worker status
  * by reading directly from Redis via the shared connection.
+ *
+ * Queue *mutations* (retry / flush) go through the BullMQ Queue API rather
+ * than editing Redis list keys by hand: BullMQ keeps a job hash alongside each
+ * list entry, so a raw LPUSH into `:wait` leaves the failed reason and attempt
+ * count behind, and deleting `:completed` orphans one hash per job forever.
  */
-import { FastifyInstance, FastifyRequest } from "fastify";
+import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { Queue } from "bullmq";
 
 const QUEUE_NAMES = [
   "call",
@@ -13,7 +19,35 @@ const QUEUE_NAMES = [
   "reminder",
   "extraction",
   "webhook-retry",
+  "email-campaign",
 ] as const;
+
+type QueueName = (typeof QUEUE_NAMES)[number];
+
+function isKnownQueue(name: string): name is QueueName {
+  return (QUEUE_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * Run `fn` with a Queue handle bound to the existing shared ioredis client.
+ * BullMQ marks a passed-in client as shared, so `close()` releases its own
+ * listeners without quitting the connection the rest of the server uses.
+ */
+async function withQueue<T>(
+  fastify: FastifyInstance,
+  name: QueueName,
+  fn: (queue: Queue) => Promise<T>
+): Promise<T | null> {
+  const redis = fastify.redis;
+  if (!redis) return null;
+
+  const queue = new Queue(name, { connection: redis as any });
+  try {
+    return await fn(queue);
+  } finally {
+    await queue.close().catch(() => {});
+  }
+}
 
 export default async function adminQueueRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", fastify.authenticateAdmin);
@@ -34,23 +68,20 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
       QUEUE_NAMES.map(async (name) => {
         const prefix = `bull:${name}`;
 
-        // Key naming convention for BullMQ v4+:
-        //   bull:<name>:waiting          — list of waiting jobs
+        // Key naming convention for BullMQ v5:
+        //   bull:<name>:wait             — list of waiting jobs
         //   bull:<name>:active           — list of active jobs
         //   bull:<name>:delayed          — sorted set of delayed jobs
         //   bull:<name>:failed           — list of failed jobs
         //   bull:<name>:completed        — list of completed jobs
-        //   bull:<name>:paused           — set (if queue is paused)
-        //   bull:<name>:repeat           — sorted set of repeatable jobs
-        //   bull:<name>:meta             — hash with queue metadata
-
-        const [waiting, active, delayed, failed, completed, paused] = await Promise.all([
+        //   bull:<name>:meta             — hash; field `paused` = "1" when paused
+        const [waiting, active, delayed, failed, completed, pausedFlag] = await Promise.all([
           redis.llen(`${prefix}:wait`),
           redis.llen(`${prefix}:active`),
           redis.zcard(`${prefix}:delayed`),
           redis.llen(`${prefix}:failed`),
           redis.llen(`${prefix}:completed`),
-          redis.exists(`${prefix}:paused`),
+          redis.hget(`${prefix}:meta`, "paused"),
         ]);
 
         // Get the most recent failed job for error insights
@@ -76,7 +107,7 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
           delayed,
           failed,
           completed,
-          paused: paused > 0,
+          paused: pausedFlag === "1",
           total: waiting + active + delayed + failed,
           latestError,
         };
@@ -117,10 +148,10 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
   // ─── Queue Action: retry all failed jobs for a queue ──────────
   fastify.post("/admin/queues/:name/retry", async (
     request: FastifyRequest<{ Params: { name: string } }>,
-    reply: any
+    reply: FastifyReply
   ) => {
     const { name } = request.params;
-    if (!QUEUE_NAMES.includes(name as any)) {
+    if (!isKnownQueue(name)) {
       return reply.status(400).send({ error: `Unknown queue '${name}'` });
     }
 
@@ -129,36 +160,35 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
       return reply.status(503).send({ error: "Redis unavailable" });
     }
 
-    // Move failed jobs back to waiting by renaming the list
     const prefix = `bull:${name}`;
-    const failedCount = await redis.llen(`${prefix}:failed`);
+    const before = await redis.llen(`${prefix}:failed`);
 
-    if (failedCount > 0) {
-      // Read all failed jobs
-      const failedJobs = await redis.lrange(`${prefix}:failed`, 0, -1);
-      // Push them to the wait queue
-      if (failedJobs.length > 0) {
-        await redis.rpush(`${prefix}:wait`, ...failedJobs);
-      }
-      // Clear the failed list
-      await redis.del(`${prefix}:failed`);
+    if (before > 0) {
+      // BullMQ moves the jobs back to `wait`, clears failedReason and keeps
+      // the job hashes consistent — a raw RPUSH onto `:wait` does none of that.
+      await withQueue(fastify, name, (queue) =>
+        queue.retryJobs({ state: "failed", count: 1000 })
+      );
     }
 
-    fastify.log.info({ queue: name, retried: failedCount }, "Retried failed queue jobs");
+    const after = await redis.llen(`${prefix}:failed`);
+    const retried = Math.max(0, before - after);
+
+    fastify.log.info({ queue: name, retried }, "Retried failed queue jobs");
 
     return {
-      message: `Retried ${failedCount} jobs in '${name}' queue`,
-      retried: failedCount,
+      message: `Retried ${retried} jobs in '${name}' queue`,
+      retried,
     };
   });
 
   // ─── Queue Action: flush completed jobs for a queue ──────────
   fastify.post("/admin/queues/:name/flush-completed", async (
     request: FastifyRequest<{ Params: { name: string } }>,
-    reply: any
+    reply: FastifyReply
   ) => {
     const { name } = request.params;
-    if (!QUEUE_NAMES.includes(name as any)) {
+    if (!isKnownQueue(name)) {
       return reply.status(400).send({ error: `Unknown queue '${name}'` });
     }
 
@@ -168,14 +198,25 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
     }
 
     const prefix = `bull:${name}`;
-    const completedCount = await redis.llen(`${prefix}:completed`);
-    await redis.del(`${prefix}:completed`);
+    const before = await redis.llen(`${prefix}:completed`);
 
-    fastify.log.info({ queue: name, flushed: completedCount }, "Flushed completed queue jobs");
+    await withQueue(fastify, name, async (queue) => {
+      // clean() removes the job hashes too; deleting the list alone leaks
+      // one hash per completed job. Batch until the list stops shrinking.
+      for (;;) {
+        const removed = await queue.clean(0, 1000, "completed");
+        if (removed.length < 1000) break;
+      }
+    });
+
+    const after = await redis.llen(`${prefix}:completed`);
+    const flushed = Math.max(0, before - after);
+
+    fastify.log.info({ queue: name, flushed }, "Flushed completed queue jobs");
 
     return {
-      message: `Flushed ${completedCount} completed jobs from '${name}' queue`,
-      flushed: completedCount,
+      message: `Flushed ${flushed} completed jobs from '${name}' queue`,
+      flushed,
     };
   });
 }

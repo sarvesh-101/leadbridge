@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest } from "fastify";
+import { PLAN_DEFINITIONS } from "../../services/subscription.service";
 
 export default async function adminDashboardRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", fastify.authenticateAdmin);
@@ -34,12 +35,11 @@ export default async function adminDashboardRoutes(fastify: FastifyInstance) {
       select: { plan: true },
     });
 
-    const planPrices: Record<string, number> = {
-      LAUNCH: 7999,
-      STARTER: 18000,
-      GROWTH: 35000,
-      PRO: 60000,
-    };
+    // Derive from the single pricing source instead of literal prices — the
+    // old literals drifted (STARTER charged is ₹17,699 incl. GST, not ₹18,000).
+    const planPrices: Record<string, number> = Object.fromEntries(
+      Object.entries(PLAN_DEFINITIONS).map(([tier, def]) => [tier, def.monthly])
+    );
 
     const totalMRR = activeClientsWithPlans.reduce((sum, c) => sum + (planPrices[c.plan] || 0), 0);
 
@@ -69,6 +69,18 @@ export default async function adminDashboardRoutes(fastify: FastifyInstance) {
       fastify.prisma.client.count({ where: { planStatus: "PAST_DUE" } }),
     ]);
 
+    // Ping Redis instead of trusting the client's existence — the plugin
+    // decorates a client even when it never connected.
+    let redisConnected = false;
+    try {
+      if (fastify.redis) {
+        await fastify.redis.ping();
+        redisConnected = true;
+      }
+    } catch {
+      redisConnected = false;
+    }
+
     const costs = totalCostIncurred._sum.totalCostIncurred || 0;
     const revenue = totalRevenueGenerated._sum.totalRevenueGenerated || 0;
     const profit = revenue - costs;
@@ -94,9 +106,10 @@ export default async function adminDashboardRoutes(fastify: FastifyInstance) {
         recognizedRevenue: Math.round((totalRecognizedRevenue._sum.recognizedAmount || 0) * 100) / 100,
       },
       systemHealth: {
+        // The aggregate queries above already proved Postgres is reachable.
         postgres: "connected",
-        redis: "connected",
-        pipecat: "ready",
+        redis: fastify.redis ? (redisConnected ? "connected" : "unhealthy") : "not_configured",
+        pipecat: "unknown",
       },
     };
   });

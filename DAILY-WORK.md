@@ -1,8 +1,64 @@
 # DAILY-WORK.md — Converza go-live status
 
-> **Last updated:** 2026-11-28  
+> **Last updated:** 2026-12-03  
 > **Owner:** Chetan (platform) · AI agent (execution)  
 > **Source of truth:** this file + `docs/GO-LIVE-RUNBOOK.md` (steps) + `docs/plan-margins.md` (pricing)
+
+---
+
+## ⏭ NEXT UP — go-live sequence (read this first in a new session)
+
+**This is the active plan.** Work it top to bottom; do not start a new item before the one above
+it is ticked or explicitly deferred. Tick a box only when its *verification* line has actually been
+run, not when the code is written. Add a dated entry below when an item completes.
+
+**Where we are (2026-12-03, verified live):** the admin console is finished and guarded — 36/36
+`scripts/admin-smoke.cjs` checks pass against production. But production holds **12 client rows,
+all of them the owner's own test accounts** (11 obvious fixtures +
+`Gs Techno` = `sarveshharmalkar1234@gmail.com`, PRO/unlimited). MRR ₹0, 0 webhook events in 24h,
+`/admin/queues/stats` → `available: false`. **No lead has ever been dialed in production** — the
+remaining work is making the product function and selling it, not more admin features.
+
+- [ ] **1. Ship the nine admin fixes.** Commit and push to `main`; Render auto-deploys on push.
+  - Done when: new build is live and `scripts/admin-smoke.cjs` still passes 36/36.
+  - Then spot-check the fixes themselves: `/admin/system/health` must stop claiming
+    `redis: "healthy"` (it contradicts `/admin/queues/stats`), and cancelling a client must cancel
+    its Razorpay mandate before touching local rows (502 + no local change if Razorpay refuses).
+
+- [ ] **2. Give the API a Redis (`REDIS_URL`).** The single functional blocker: without it BullMQ has
+  no backend, so incoming leads are stored but never dialed, and campaigns / reminders / webhook
+  retries never run.
+  - Options (the service catalog has no suitable managed Redis — verified, don't re-search it):
+    **Render Key Value** (same platform, internal URL, least friction), **Upstash**, **Redis Cloud**.
+  - **Hard requirement: `maxmemory-policy = noeviction`.** An evicting instance silently drops
+    BullMQ jobs and produces phantom “stuck call” bugs.
+  - Done when: `/admin/queues/stats` → `available: true` with queues listed, `/admin/system/health`
+    reports Redis healthy, and a test job round-trips.
+
+- [ ] **3. Prove one lead end-to-end in production.** Nobody has done this. Fresh account → webhook
+  ingest → agent dials → call logged → booking created → credit decremented.
+  - Done when: one lead traverses the whole path and shows up correctly in the client dashboard and
+    in `/admin/calls`. This is the real acceptance test; every admin number is untrustworthy until
+    it passes.
+
+- [ ] **4. Clear the test accounts.** Now safe — the fixed `DELETE /admin/clients/:id` cancels
+  provider subscriptions *before* deleting. Keep one sandbox account.
+  - Done when: admin MRR / growth / churn reflect reality instead of averaging fixtures.
+
+- [ ] **5. First real customer through live Razorpay.** Keys are live, the trial bug is fixed, the
+  admin cancel + credit-note path is correct; nobody has paid yet. Trial → mandate → first charge →
+  webhook → invoice. Budget for the first checkout breaking.
+  - Done when: one genuine external customer is ACTIVE with a real payment recorded.
+
+- [ ] **6. Hygiene before the first real customer.** Rotate the admin password (it was pasted into a
+  chat transcript), the GitHub PAT, the Supabase password and `EMAIL_WEBHOOK_SECRET`. Lowest
+  priority of all: the browser visual pass over admin pages.
+  - Done when: old credentials are revoked and the new ones are stored in Render env / the password
+    manager, not in chat.
+
+**Standing gotchas:** `npx` is not on the bash PATH here (use `cd server && ./node_modules/.bin/tsc
+--noEmit` and `./node_modules/.bin/vitest run`). Deployed `/admin/*` is 401-guarded, so any smoke
+probe without a token *must* omit the header (`check(..., { anonymous: true })`).
 
 ---
 
@@ -567,3 +623,93 @@ that mailbox is on Hostinger and SMTP is configured.)
 This unblocks the admin spike: plan/status changes on real clients, admin dashboards, queues, credits.
 Note: the real frontend is `https://leadbridge-seven.vercel.app`. `converza.tech` / `www.converza.tech`
 are still a **parked Hostinger placeholder page**, not the app.
+
+---
+
+## 2026-12-03 — Admin spike: route audit, 9 defects fixed, smoke test added
+
+Admin login already worked; this pass went through all **52 `/admin/*` endpoints** across the
+16 route modules (and checked every admin page's `api.*` call against a registered route — all
+resolve). The audit found defects that would have made the console lie or break under real use.
+
+**Money / lifecycle**
+
+- **`PATCH /admin/clients/:id/status` with `CANCELLED` never cancelled Razorpay.** It set
+  `planStatus` only: the `Subscription` row stayed ACTIVE, so the mandate kept charging a broker
+  the admin believed was cancelled, and `calculateAndCreateRefund()` found no CANCELLED
+  subscription → refund always `null`. Self-serve cancel (`routes/client/billing.ts`) already
+  guards this. Now admin deactivation cancels the provider subscription **first**; if Razorpay
+  refuses, it returns **502 and changes nothing** so it can be retried. `DELETE` uses the same
+  path (and now also cancels `PENDING` subs, which can still charge). Razorpay's 400
+  "already cancelled" is treated as success so a stale local row cannot block deactivation
+  forever, and the refund lookup now picks the cancelled subscription that actually has a
+  PAID invoice (a newer PENDING sub used to shadow it and suppress the credit note).
+  _Decision kept:_ admin deactivation records a pro-rated **credit note** (REFUNDED invoice) but
+  does not auto-execute a Razorpay refund — same as before, and a judgement call for the owner.
+- **Queue retry/flush edited Redis keys by hand.** Retry `RPUSH`ed job ids onto `:wait` without
+  clearing `failedReason`/attempts; flush deleted `:completed` and orphaned one job hash per job
+  forever. Both now use BullMQ (`retryJobs`, `clean`) on the shared connection. Paused state read
+  `bull:<q>:paused`, which does not exist in BullMQ 5 (it is `meta.paused`) — always false. Also
+  added the real `email-campaign` queue to the monitor.
+- **Credits month rollover copied `minutesUsed` into the new month** (double-counting usage) and
+  could never run after month end, because `getOrCreateCurrentCredit()` creates the new month at
+  0/0 first and the old code then saw "already in this month". Rollover now carries
+  `previous.purchased - previous.used` into the new row, refuses if the month already has
+  activity, and returns the carried figure.
+- **`POST /admin/broker/add-credits`** required `calls` but only declared `callsToAdd`, so `calls`
+  had no type/minimum — a negative adjustment passed validation. Declared and bounded.
+- **`POST /admin/payments/manual`** required `callsToAdd` in its schema while the handler had an
+  auto-calc fallback for exactly that case; the fallback was unreachable. Now optional (min 1).
+
+**Reporting that was not true**
+
+- **`GET /admin/system/health` reported Redis "healthy" when `fastify.redis` was null** — the
+  exact production state (`REDIS_URL` unset). The admin dashboard's green/red dot is driven by
+  this field, so it showed green while nothing could dial a lead. Now `healthy` / `unhealthy` /
+  `not_configured`, and `status: "degraded"` unless both answer.
+- **`GET /admin/dashboard`** had hardcoded plan prices (STARTER ₹18,000 etc.; the real charged
+  amount is ₹17,699 incl. GST) and hardcoded `redis: "connected"`. MRR now derives from
+  `PLAN_DEFINITIONS`; Redis is actually pinged.
+- **`GET /admin/proof/profit`** averaged the per-plan averages, giving a 1-lead plan the same
+  weight as a 500-lead plan. Now total cost ÷ total leads.
+- **`GET /admin/analytics/growth`** returned the raw `days` query while clamping the window to
+  365; it now returns `periodDays`.
+
+**Dead endpoint**
+
+- **`POST /admin/territories/assign` rejected every client.** It treated `client.city` (a required
+  profile field) as territory occupancy, so the answer was always "already has territory".
+  Occupancy now comes from the `Territory` row.
+
+**Verification (local, all green)**
+
+- `tsc --noEmit` clean.
+- Full suite **316 passed / 8 skipped** (was 308 + 8; new file `admin-routes.test.ts`, 8 tests):
+  provider-cancel-before-local-cancel, 502-with-no-local-change on Razorpay failure, no call for
+  subscriptions without a provider id, health `not_configured`/`unhealthy`/`healthy`, and the two
+  payment schemas.
+- **Live run — `scripts/admin-smoke.cjs` against production: 36/36 PASS, exit 0**
+  (`https://leadbridge-zy4o.onrender.com/api/v1`, logged in as `support@converza.tech`). All 33
+  read-only admin endpoints + 3 per-client endpoints answered 200, and `/admin/dashboard` returned
+  **401 without a token**, so the admin surface is both registered and guarded in production.
+- One harness bug was found and fixed during the live run: `check()` always attached the admin
+  token, so the "anonymous" guard probe sent credentials and reported a false FAIL (200 vs 401).
+  `check(..., { anonymous: true })` now omits the header. A raw `curl` with no token confirmed the
+  401 independently.
+- **Live contradiction confirming the health fix was needed:** deployed `/admin/system/health`
+  reports `redis: "healthy"` while `/admin/queues/stats` reports `available: false, "Redis not
+  connected"`, and `/health` says degraded. The rewritten check (pings Redis, returns
+  `not_configured`/`unhealthy`/`healthy`) fixes this once deployed.
+- Live env reads: `/admin/imap/status` → `configured: true` (`imap.gmail.com:993`, INBOX, TLS), so
+  IMAP creds are present. `/admin/webhooks/health` → 0 webhook events in 24h (nothing ingested).
+- **Caveat:** the deployed build predates this pass's fixes — the live run proves routing, auth and
+  payload shape, not the nine corrected behaviours. Those are covered by the 8 new tests and must be
+  re-checked after the next deploy.
+- Admin pages were not opened in a browser — the palette sweep visual pass is still outstanding.
+- Mutating admin routes (plan/status change, credit top-up, manual payment) were **not** run against
+  production deliberately — they alter real client billing state.
+
+**Still open, unchanged priority:** 1) `REDIS_URL` unset (`/health` degraded, leads never dialed —
+now also honestly reported by the admin dashboard), 2) verify the IMAP poller env, 3) visual pass
+on dashboard/admin pages, 4) revoke the GitHub PAT / rotate the Supabase password and
+`EMAIL_WEBHOOK_SECRET`, 5) email leads still record `portalSource: "sms_forward"` (cosmetic).

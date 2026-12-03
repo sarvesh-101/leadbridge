@@ -199,27 +199,47 @@ export default async function adminCreditRoutes(fastify: FastifyInstance) {
     }
 
     try {
-      // Current month's credits remain as history
-      const oldCredit = await getOrCreateCurrentCredit(fastify.prisma);
-
-      // Create new month with zero balance
       const now = new Date();
       const newMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
-      // Don't reset if we're already in the right month
-      if (oldCredit.billingMonth === newMonth) {
-        return reply.status(400).send({ error: `Already in billing month ${newMonth}` });
+      // getOrCreateCurrentCredit() already creates the new month's row on any
+      // read (0 purchased / 0 used). Rollover means: carry the *previous*
+      // month's unused minutes into that row — not copy its used minutes too,
+      // which double-counts usage and leaves the new month looking half spent.
+      const current = await getOrCreateCurrentCredit(fastify.prisma);
+
+      if (current.totalMinutesPurchased > 0 || current.minutesUsed > 0) {
+        return reply.status(400).send({
+          error: `Billing month ${newMonth} already has activity — it cannot be rolled over again`,
+        });
       }
 
-      await fastify.prisma.platformCredit.create({
+      const previous = await fastify.prisma.platformCredit.findFirst({
+        where: { billingMonth: { lt: newMonth } },
+        orderBy: { billingMonth: "desc" },
+      });
+
+      if (!previous) {
+        return reply.status(400).send({ error: `No previous billing month to roll over into ${newMonth}` });
+      }
+
+      const carriedOverMinutes = Math.max(0, previous.totalMinutesPurchased - previous.minutesUsed);
+
+      if (carriedOverMinutes === 0) {
+        return reply.status(400).send({
+          error: `No unused minutes to carry over from ${previous.billingMonth}`,
+        });
+      }
+
+      await fastify.prisma.platformCredit.update({
+        where: { id: current.id },
         data: {
-          billingMonth: newMonth,
-          totalMinutesPurchased: oldCredit.totalMinutesPurchased, // Carry over remaining minutes
-          minutesUsed: oldCredit.minutesUsed,
-          costPerMinute: oldCredit.costPerMinute,
-          costPerPhoneMonthly: oldCredit.costPerPhoneMonthly,
-          alertThresholdPercent: oldCredit.alertThresholdPercent,
-          lastRechargedAt: oldCredit.lastRechargedAt,
+          totalMinutesPurchased: carriedOverMinutes,
+          minutesUsed: 0,
+          costPerMinute: previous.costPerMinute,
+          costPerPhoneMonthly: previous.costPerPhoneMonthly,
+          alertThresholdPercent: previous.alertThresholdPercent,
+          lastRechargedAt: previous.lastRechargedAt,
         },
       });
 
@@ -228,17 +248,17 @@ export default async function adminCreditRoutes(fastify: FastifyInstance) {
         data: {
           type: "OVERRIDE",
           amount: 0,
-          minutes: 0,
-          description: `Billing month rolled over from ${oldCredit.billingMonth} to ${newMonth}`,
+          minutes: carriedOverMinutes,
+          description: `Billing month rolled over from ${previous.billingMonth} to ${newMonth}`,
           metadata: {
-            previousMonth: oldCredit.billingMonth,
+            previousMonth: previous.billingMonth,
             newMonth,
-            carriedOverMinutes: oldCredit.totalMinutesPurchased - oldCredit.minutesUsed,
+            carriedOverMinutes,
           },
         },
       });
 
-      return { success: true, billingMonth: newMonth };
+      return { success: true, billingMonth: newMonth, carriedOverMinutes };
     } catch (error: any) {
       return reply.status(500).send({ error: error.message || "Failed to reset billing month" });
     }

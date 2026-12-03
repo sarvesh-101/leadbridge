@@ -133,8 +133,19 @@ export async function cancelSubscription(
     logger.info({ subscriptionId }, "Razorpay subscription cancelled");
     return { ok: true };
   } catch (error: any) {
+    const description = error.response?.data?.error?.description;
+
+    // Razorpay answers 400 when the mandate is already gone (cancelled in the
+    // dashboard, halted, or completed). That is the state we are asking for,
+    // so report success — otherwise an admin deactivation can never complete
+    // for a client whose local Subscription row is stale.
+    if (error.response?.status === 400 && /already\s+cancel/i.test(description || "")) {
+      logger.info({ subscriptionId }, "Razorpay subscription was already cancelled");
+      return { ok: true };
+    }
+
     logger.error({ subscriptionId, err: error.message }, "Failed to cancel subscription");
-    return { ok: false, error: error.response?.data?.error?.description || error.message };
+    return { ok: false, error: description || error.message };
   }
 }
 

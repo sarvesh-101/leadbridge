@@ -166,10 +166,17 @@ export default async function adminTerritoryRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ error: "Client not found" });
     }
 
-    // Check if client already has a territory
-    if (client.city) {
+    // Occupancy is a Territory row, not Client.city — city is a required
+    // profile field, so every real client has one and this check used to
+    // reject all of them as "already has a territory".
+    const existingTerritory = await fastify.prisma.territory.findFirst({
+      where: { clientId },
+      select: { city: true, zone: true },
+    });
+
+    if (existingTerritory) {
       return reply.status(409).send({
-        error: `Client '${client.businessName}' already has territory '${client.city}${client.zone ? ` - ${client.zone}` : ""}'. Release it first.`,
+        error: `Client '${client.businessName}' already has territory '${existingTerritory.city}${existingTerritory.zone ? ` - ${existingTerritory.zone}` : ""}'. Release it first.`,
       });
     }
 

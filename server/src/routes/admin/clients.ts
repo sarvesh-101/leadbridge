@@ -16,13 +16,17 @@ async function calculateAndCreateRefund(
 ): Promise<{ refundAmount: number; refundNote: string } | null> {
   const now = new Date();
 
-  // Find the cancelled subscription's paid invoice for refund calculation
-  // Subscription is already cancelled by the caller — we just need to create credit note
-  const subscription = await fastify.prisma.subscription.findFirst({
+  // Find the cancelled subscription's paid invoice for refund calculation.
+  // Deactivation cancels every open subscription (including PENDING ones that
+  // never produced an invoice), so pick the newest cancelled sub that actually
+  // has a PAID invoice instead of blindly taking the newest cancelled row.
+  const cancelledSubscriptions = await fastify.prisma.subscription.findMany({
     where: { clientId, status: "CANCELLED" },
     orderBy: { cancelledAt: "desc" },
     include: { invoices: { where: { status: "PAID" }, orderBy: { issueDate: "desc" }, take: 1 } },
   });
+
+  const subscription = cancelledSubscriptions.find((s) => s.invoices.length > 0);
 
   if (!subscription) return null;
 
@@ -59,6 +63,75 @@ async function calculateAndCreateRefund(
 
   fastify.log.info({ clientId, refundAmount, remainingDays, totalDays }, "Admin deactivation — refund calculated");
   return { refundAmount, refundNote };
+}
+
+/**
+ * Cancel a client's provider (Razorpay) subscriptions before touching our DB.
+ *
+ * A DB-only cancel is the bug class the self-serve flow already guards against
+ * (routes/client/billing.ts): the row says CANCELLED while Razorpay keeps
+ * charging the broker. If any remote cancel fails we abort the whole
+ * deactivation so the admin can retry instead of leaving a phantom cancel.
+ */
+async function cancelProviderSubscriptions(fastify: FastifyInstance, clientId: string) {
+  const subscriptions = await fastify.prisma.subscription.findMany({
+    where: { clientId, status: { in: ["ACTIVE", "TRIAL", "PENDING"] } },
+    select: { id: true, providerSubscriptionId: true },
+  });
+
+  const { cancelSubscription: cancelRazorpaySub } = await import("../../services/razorpay.service");
+
+  for (const subscription of subscriptions) {
+    if (!subscription.providerSubscriptionId) continue;
+
+    const result = await cancelRazorpaySub(subscription.providerSubscriptionId);
+    if (!result.ok) {
+      fastify.log.error(
+        { clientId, providerSubscriptionId: subscription.providerSubscriptionId, err: result.error },
+        "Admin deactivation aborted — Razorpay subscription cancel failed"
+      );
+      const error: any = new Error(
+        "Could not cancel the subscription with Razorpay — the client was NOT deactivated. Try again in a minute."
+      );
+      error.statusCode = 502;
+      throw error;
+    }
+  }
+}
+
+/**
+ * Fully deactivate a client: cancel provider + local subscriptions, create the
+ * pro-rated credit note, release the phone number / AI agent and territory.
+ * Shared by PATCH /admin/clients/:id/status (CANCELLED) and DELETE.
+ */
+async function deactivateClient(fastify: FastifyInstance, clientId: string) {
+  await cancelProviderSubscriptions(fastify, clientId);
+
+  await fastify.prisma.subscription.updateMany({
+    where: { clientId, status: { in: ["ACTIVE", "TRIAL", "PENDING"] } },
+    data: { status: "CANCELLED", cancelledAt: new Date() },
+  });
+
+  const refundInfo = await calculateAndCreateRefund(fastify, clientId);
+
+  // Release the broker's phone number + AI agent so a deactivated account
+  // stops incurring monthly number rental and inbound call costs.
+  try {
+    const { cleanupBrokerResources } = await import("../../services/account-cleanup.service");
+    await cleanupBrokerResources(clientId);
+  } catch (err: any) {
+    fastify.log.warn({ clientId, err: err.message }, "Cleanup failed on admin deactivation");
+  }
+
+  const clientTerritory = await fastify.prisma.territory.findFirst({ where: { clientId } });
+  if (clientTerritory) {
+    await fastify.prisma.territory.update({
+      where: { id: clientTerritory.id },
+      data: { clientId: null, locked: false },
+    });
+  }
+
+  return refundInfo;
 }
 
 export default async function adminClientRoutes(fastify: FastifyInstance) {
@@ -282,10 +355,15 @@ export default async function adminClientRoutes(fastify: FastifyInstance) {
       updateData.callsLimit = callsLimit;
     }
 
-    // If setting status to CANCELLED, calculate pro-rated refund
+    // If setting status to CANCELLED, do the full deactivation (provider
+    // cancel → local cancel → pro-rated refund → resource + territory release).
     let refundInfo = null;
     if (status === "CANCELLED" && client.planStatus !== "CANCELLED") {
-      refundInfo = await calculateAndCreateRefund(fastify, request.params.id);
+      try {
+        refundInfo = await deactivateClient(fastify, request.params.id);
+      } catch (error: any) {
+        return reply.status(error.statusCode || 502).send({ error: error.message });
+      }
     }
 
     if (Object.keys(updateData).length === 0) {
@@ -338,40 +416,17 @@ export default async function adminClientRoutes(fastify: FastifyInstance) {
     const client = await fastify.prisma.client.findUnique({ where: { id: request.params.id } });
     if (!client) return reply.status(404).send({ error: "Client not found" });
 
-    // Always cancel the active subscription first
-    const now = new Date();
-    await fastify.prisma.subscription.updateMany({
-      where: { clientId: request.params.id, status: { in: ["ACTIVE", "TRIAL"] } },
-      data: { status: "CANCELLED", cancelledAt: now },
-    });
-
-    // Then calculate pro-rated refund if a paid invoice exists
-    const refundInfo = await calculateAndCreateRefund(fastify, request.params.id);
+    let refundInfo;
+    try {
+      refundInfo = await deactivateClient(fastify, request.params.id);
+    } catch (error: any) {
+      return reply.status(error.statusCode || 502).send({ error: error.message });
+    }
 
     await fastify.prisma.client.update({
       where: { id: request.params.id },
       data: { planStatus: "CANCELLED" },
     });
-
-    // FIX P1-5: release the broker's phone number + AI agent so a deactivated
-    // account stops incurring monthly number rental and inbound call costs.
-    try {
-      const { cleanupBrokerResources } = await import("../../services/account-cleanup.service");
-      await cleanupBrokerResources(request.params.id);
-    } catch (err: any) {
-      fastify.log.warn({ clientId: request.params.id, err: err.message }, "Cleanup failed on admin delete");
-    }
-
-    // Release any territory
-    const clientTerritory = await fastify.prisma.territory.findFirst({
-      where: { clientId: request.params.id },
-    });
-    if (clientTerritory) {
-      await fastify.prisma.territory.update({
-        where: { id: clientTerritory.id },
-        data: { clientId: null, locked: false },
-      });
-    }
 
     return {
       message: "Client deactivated",

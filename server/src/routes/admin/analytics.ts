@@ -117,7 +117,7 @@ export default async function adminAnalyticsRoutes(fastify: FastifyInstance) {
     ]);
 
     return {
-      periodDays: parseInt(days),
+      periodDays,
       since: since.toISOString(),
       totals: {
         newClients,
@@ -130,26 +130,31 @@ export default async function adminAnalyticsRoutes(fastify: FastifyInstance) {
   // ─── System Health ─────────────────────────────────────────────
   fastify.get("/admin/system/health", async (_request: FastifyRequest) => {
     // Prisma connection check
-    let postgresStatus = "healthy";
+    let postgresStatus: "healthy" | "unhealthy" = "healthy";
     try {
       await fastify.prisma.$queryRaw`SELECT 1`;
     } catch {
       postgresStatus = "unhealthy";
     }
 
-    // Redis check
-    let redisStatus = "healthy";
-    try {
-      const redis = fastify.redis;
-      if (redis) {
+    // Redis is optional at boot (REDIS_URL may be unset). "not_configured" is
+    // NOT the same as healthy: without Redis, leads are ingested but never
+    // queued for a call, so the admin dashboard must not show a green dot.
+    let redisStatus: "healthy" | "unhealthy" | "not_configured" = "not_configured";
+    const redis = fastify.redis;
+    if (redis) {
+      try {
         await redis.ping();
+        redisStatus = "healthy";
+      } catch {
+        redisStatus = "unhealthy";
       }
-    } catch {
-      redisStatus = "unhealthy";
     }
 
+    const healthy = postgresStatus === "healthy" && redisStatus === "healthy";
+
     return {
-      status: postgresStatus === "healthy" ? "healthy" : "degraded",
+      status: healthy ? "healthy" : "degraded",
       timestamp: new Date().toISOString(),
       version: "1.0.0",
       checks: {

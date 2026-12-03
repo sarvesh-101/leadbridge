@@ -31,7 +31,7 @@ export default async function adminPaymentRoutes(fastify: FastifyInstance) {
     schema: {
       body: {
         type: "object",
-        required: ["clientId", "amount", "paymentMethod", "callsToAdd"],
+        required: ["clientId", "amount", "paymentMethod"],
         properties: {
           clientId: { type: "string" },
           amount: { type: "number", minimum: 1 },
@@ -173,7 +173,9 @@ export default async function adminPaymentRoutes(fastify: FastifyInstance) {
         required: ["clientId", "calls", "reason"],
         properties: {
           clientId: { type: "string" },
-          callsToAdd: { type: "integer", minimum: 1 },
+          // The handler reads `calls`; declaring it here is what applies the
+          // minimum, so a negative adjustment cannot slip through validation.
+          calls: { type: "integer", minimum: 1 },
           reason: { type: "string", minLength: 3 },
           paymentReference: { type: "string" },
         },

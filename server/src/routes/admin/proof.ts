@@ -79,11 +79,15 @@ export default async function adminProofRoutes(fastify: FastifyInstance) {
       }))
     );
 
-    const totalLeads = rows.reduce((s, r) => s + (r.avgPlatformCostPerLead > 0 ? 1 : 0), 0);
+    // Weight by leads handled: averaging the per-plan averages gave a plan
+    // with 1 lead the same influence as a plan with 500. Total cost ÷ total
+    // leads is the figure the alert threshold is meant to guard.
+    const totals = [...byPlan.values()].reduce(
+      (acc, v) => ({ leads: acc.leads + v.leadsHandled, cost: acc.cost + v.cost }),
+      { leads: 0, cost: 0 }
+    );
     const avgCostPerLead =
-      totalLeads > 0
-        ? Math.round(rows.reduce((s, r) => s + r.avgPlatformCostPerLead, 0) / totalLeads * 100) / 100
-        : 0;
+      totals.leads > 0 ? Math.round((totals.cost / totals.leads) * 100) / 100 : 0;
     const alert = avgCostPerLead > config.COST_PER_LEAD_ALERT_RUPEES;
 
     return {
