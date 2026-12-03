@@ -35,18 +35,24 @@ const notificationWorker = new Worker<NotificationJob>(
 
     // ─── DEMO MODE: Simulate notification, skip external APIs ─────
     if (config.DEMO_MODE) {
-      const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+      // Owner notifications (ACCOUNT_SUSPENDED, dunning) carry no lead — they
+      // are addressed to the broker, so only a lead-less job must not throw.
+      const lead = leadId ? await prisma.lead.findUnique({ where: { id: leadId } }) : null;
       const client = await prisma.client.findUnique({ where: { id: clientId } });
 
-      if (!lead || !client) {
-        throw new Error(`Lead or Client not found for notification`);
+      if (!client) {
+        throw new Error(`Client not found for notification`);
+      }
+      if (recipient === "customer" && !lead) {
+        throw new Error(`Lead not found for customer notification`);
       }
 
-      const messageText = `[DEMO] ${type} notification for ${lead.name} — ${recipient === "owner" ? "owner" : "customer"}`;
-      const toNumber = recipient === "customer" ? lead.phone : client.ownerWhatsapp;
+      const leadName = lead?.name || client.ownerName || "lead";
+      const messageText = `[DEMO] ${type} notification for ${leadName} — ${recipient === "owner" ? "owner" : "customer"}`;
+      const toNumber = recipient === "customer" ? (lead?.phone || "") : client.ownerWhatsapp;
 
       logger.info(
-        { type, recipient, to: toNumber, leadName: lead.name },
+        { type, recipient, to: toNumber, leadName },
         `📨 [DEMO] Notification simulated: ${type}`
       );
 
@@ -79,14 +85,20 @@ const notificationWorker = new Worker<NotificationJob>(
       return { waMessageId: "demo-simulated", type, recipient, demoMode: true };
     }
 
-    const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+    // ACCOUNT_SUSPENDED / dunning notifications are owner-addressed and pass
+    // leadId: "" — a missing lead is only fatal when the message goes to the
+    // customer, whose phone lives on the lead.
+    const lead = leadId ? await prisma.lead.findUnique({ where: { id: leadId } }) : null;
     const client = await prisma.client.findUnique({ where: { id: clientId } });
     const booking = bookingId
       ? await prisma.booking.findUnique({ where: { id: bookingId } })
       : null;
 
-    if (!lead || !client) {
-      throw new Error(`Lead or Client not found for notification`);
+    if (!client) {
+      throw new Error(`Client not found for notification`);
+    }
+    if (recipient === "customer" && !lead) {
+      throw new Error(`Lead not found for customer notification`);
     }
 
     let messageText = "";
@@ -95,12 +107,12 @@ const notificationWorker = new Worker<NotificationJob>(
     let notificationChannel = "whatsapp";
 
     if (recipient === "customer") {
-      toNumber = lead.phone;
+      toNumber = lead?.phone || "";
 
       switch (type) {
         case "BOOKING_CONFIRMATION":
           messageText = bookingConfirmationCustomer({
-            customerName: data.customerName || lead.name,
+            customerName: data.customerName || lead?.name || "",
             propertyName: data.propertyName || booking?.propertyName || "",
             propertyAddress: data.propertyAddress || booking?.propertyAddress || "",
             visitDate: data.visitDate || booking?.visitDate?.toISOString().split("T")[0] || "",
@@ -115,7 +127,7 @@ const notificationWorker = new Worker<NotificationJob>(
 
         case "BOOKING_DAY_REMINDER":
           messageText = bookingReminderCustomer({
-            customerName: lead.name,
+            customerName: lead?.name || "",
             visitTime: data.visitTime || booking?.visitTime || "",
             propertyAddress: data.propertyAddress || booking?.propertyAddress || "",
             mapsLink: data.mapsLink || "",
@@ -127,7 +139,7 @@ const notificationWorker = new Worker<NotificationJob>(
 
         case "FOLLOWUP_D2_MESSAGE":
           messageText = followupD2WhatsAppCustomer({
-            location: lead.location || "your preferred area",
+            location: lead?.location || "your preferred area",
             businessName: client.businessName,
           });
           notificationType = "FOLLOWUP";
@@ -144,9 +156,9 @@ const notificationWorker = new Worker<NotificationJob>(
       switch (type) {
         case "BOOKING_CONFIRMED":
           messageText = bookingConfirmedOwner({
-            leadName: data.leadName || lead.name,
-            leadPhone: data.leadPhone || lead.phone,
-            source: data.source || lead.source,
+            leadName: data.leadName || lead?.name || "",
+            leadPhone: data.leadPhone || lead?.phone || "",
+            source: data.source || lead?.source || "",
             budget: data.budget || "Not specified",
             bedrooms: data.bedrooms || "",
             propertyType: data.propertyType || "",
@@ -163,7 +175,7 @@ const notificationWorker = new Worker<NotificationJob>(
 
         case "BOOKING_DAY_STATUS":
           messageText = bookingDayStatusOwner({
-            leadName: data.leadName || lead.name,
+            leadName: data.leadName || lead?.name || "",
             visitTime: data.visitTime || "",
             reminderSentAt: data.reminderSentAt || new Date().toISOString(),
           });
@@ -172,7 +184,7 @@ const notificationWorker = new Worker<NotificationJob>(
 
         case "NO_SHOW_ALERT":
           messageText = noShowAlertOwner({
-            leadName: data.leadName || lead.name,
+            leadName: data.leadName || lead?.name || "",
             visitTime: data.visitTime || "",
             dashboardLink: data.dashboardLink || "#",
           });
@@ -184,7 +196,7 @@ const notificationWorker = new Worker<NotificationJob>(
         case "FOLLOWUP_D3_SENT": {
           const day = type === "FOLLOWUP_D1_SENT" ? 1 : type === "FOLLOWUP_D2_SENT" ? 2 : 3;
           messageText = followupResultOwner({
-            leadName: data.leadName || lead.name,
+            leadName: data.leadName || lead?.name || "",
             day,
             result: data.result || "Follow-up sent",
             dashboardLink: data.dashboardLink || "#",
@@ -195,9 +207,9 @@ const notificationWorker = new Worker<NotificationJob>(
 
         case "COLD_LEAD":
           messageText = coldLeadOwner({
-            leadName: data.leadName || lead.name,
-            leadPhone: data.leadPhone || lead.phone,
-            source: data.source || lead.source,
+            leadName: data.leadName || lead?.name || "",
+            leadPhone: data.leadPhone || lead?.phone || "",
+            source: data.source || lead?.source || "",
             budget: data.budget || "Not specified",
             lastContactAt: data.lastContactAt || new Date().toISOString(),
             dashboardLink: data.dashboardLink || "#",
@@ -207,7 +219,7 @@ const notificationWorker = new Worker<NotificationJob>(
 
         case "CONVERTED":
           messageText = conversionOwner({
-            leadName: data.leadName || lead.name,
+            leadName: data.leadName || lead?.name || "",
             dealAmount: data.dealAmount,
             dashboardLink: data.dashboardLink || "#",
           });

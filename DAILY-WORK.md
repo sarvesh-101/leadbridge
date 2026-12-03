@@ -39,9 +39,12 @@ product function and selling it, not more admin features.
   existing backlog proved the write path: a `PendingJob` row (`notification`) that had been waiting
   since 2026-11-28 15:05Z was replayed by `redis-recovery` at 2026-12-03 22:05:01Z and marked
   `COMPLETED` — i.e. `queue.add` succeeded against the new Redis from the API process. That replay
-  then exposed a **real bug in the stats endpoint** (fixed, see the 2026-12-04 entry below); once the
-  fix is deployed, the notification queue showing `completed`/`failed` ≥ 1 is the proof a worker
-  consumed the job.
+  then exposed a **real bug in the stats endpoint** (fixed, see the 2026-12-04 entry below).
+  **Deployed 2026-12-04 04:05 IST** (`1426be3`): `WRONGTYPE` is gone, and `notification` now reports
+  `failed: 1` with `latestError: "Lead or Client not found for notification"` — the worker really did
+  consume the replayed job, which closes the consumption half of step 2. That failure then exposed a
+  second real bug — owner notifications carrying no lead were **never deliverable** — fixed, tested
+  and documented in the 2026-12-04 04:15 IST entry below.
 
 - [ ] **3. Prove one lead end-to-end in production.** Nobody has done this. Fresh account → webhook
   ingest → agent dials → call logged → booking created → credit decremented.
@@ -829,3 +832,70 @@ as instructed. Push with a classic PAT, let Render rebuild, then re-read `/admin
 
 **Next:** step 3 — one lead end-to-end in production, watching the `call` queue move
 `delayed` → `waiting` → `active` → `completed`.
+
+---
+
+## 2026-12-04 04:15 IST — Queue-stats fix deployed; found owner notifications were never delivered
+
+**Pushed and deployed.** `1426be3` went up with a classic `ghp_` PAT on the first try. A fourth
+fine-grained attempt (`github_pat_…`) again returned `403 denied to sarvesh-101` — Contents: Read
+only, as with the previous three. Classic PAT is the only working path until a deploy key exists.
+
+There is no build-hash endpoint, so the new build was detected behaviourally: `/admin/queues/stats`
+returned the `WRONGTYPE` object at 22:37:14Z and the real numbers by 22:38:15Z (~75 s after push).
+
+**Step 2's consumption proof, finally real:**
+
+```json
+{"name":"notification","waiting":0,"active":0,"delayed":0,"failed":1,
+ "completed":0,"paused":false,"total":1,"latestError":"Lead or Client not found for notification"}
+```
+
+That is a worker having consumed a job and recorded a reason — exactly what the endpoint could not do
+before. It also shows `latestError` reads `failedReason` off the job hash (the v5 fix) rather than
+trying to `JSON.parse` a job id.
+
+### The bug that failure uncovered
+
+All 25 replayed `PendingJob` rows are queue `notification`, type **`ACCOUNT_SUSPENDED`**, `attempts=0`,
+and every payload has `leadId: ""`. Both producers pass it that way on purpose —
+`cron/dunning.ts` (`sendDunningFinal`) and `cron/unpaid-activation.ts` — because the message goes to
+the **broker**, not to a lead.
+
+`notification.worker.ts` did this before sending anything:
+
+```ts
+const lead = await prisma.lead.findUnique({ where: { id: leadId } });   // id: "" → null
+if (!lead || !client) throw new Error(`Lead or Client not found for notification`);
+```
+
+So **every suspension / unpaid-activation notice threw before it could send** — in demo mode and in
+real mode. A broker whose mandate failed was suspended with no WhatsApp, no SMS, no email telling
+them why or how to reactivate. Production had no real customer, so nothing was lost; step 5 (first
+real paying customer) is what would have made it expensive.
+
+**Related reporting trap, documented not changed:** `redis-recovery` marks a `PendingJob`
+`COMPLETED` as soon as `queue.add` succeeds, so those 25 rows claimed success while the jobs were
+failing in the worker. That status means *re-enqueued*, not *delivered*. Left as-is deliberately —
+it is the spool's hand-off state — but do not read `PendingJob.status = COMPLETED` as proof of
+delivery.
+
+**Fix (`server/src/workers/notification.worker.ts`):** a lead is now fetched only when `leadId` is
+non-empty. `client` is always required; a lead is required **only** for `recipient === "customer"`
+(the customer's phone lives on the lead). Errors are split into `Client not found for notification`
+and `Lead not found for customer notification` so `latestError` names the actual cause. Every
+`lead.*` read in a template now uses optional chaining with a `""` / `client.ownerName` fallback, so
+an owner job without a lead renders instead of throwing. Behaviour with a lead present is unchanged.
+
+**Tests:** new `server/src/__tests__/notification-worker.test.ts`, 4/4 pass
+(`--pool=forks --maxWorkers=1 --minWorkers=1`), `tsc --noEmit` exit 0. It mocks `bullmq` to capture
+the processor and pins: a lead-less `ACCOUNT_SUSPENDED` owner job is delivered (and never queries
+`lead` with an empty id); a customer job without a lead still throws; an owner job with no client
+still throws; a lead-backed owner job still uses the lead's name and phone.
+
+**Not verified live:** the actual WhatsApp send. The one way to prove it end-to-end is
+`POST /admin/queues/notification/retry`, which would deliver the queued
+`Gs Techno — Account suspended due to non-payment` message to that account's `ownerWhatsapp`. That
+sends a real, misleading WhatsApp, so it is deliberately left for the owner to approve.
+
+**Next:** deploy this fix, then step 3 (one lead end-to-end).
