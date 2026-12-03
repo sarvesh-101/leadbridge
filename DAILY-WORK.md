@@ -14,12 +14,13 @@ run, not when the code is written. Add a dated entry below when an item complete
 
 **Where we are (2026-12-04, verified live):** the admin console is finished, fixed and guarded — the
 nine defect fixes are deployed and 36/36 `scripts/admin-smoke.cjs` checks pass against production.
-The one functional blocker left is Redis: `/health` is `degraded`, `/admin/queues/stats` is
-`available: false`, so leads are stored but never dialed. Production holds **12 client rows**, all of
-them the owner's own test accounts (11 obvious fixtures + `Gs Techno` =
-`sarveshharmalkar1234@gmail.com`, PRO/unlimited). MRR ₹0, 0 webhook events in 24h. **No lead has ever
-been dialed in production** — the remaining work is making the product function and selling it, not
-more admin features.
+**Redis is now live** (Render Key Value): `/health` is `healthy` with `queues: healthy`,
+`/admin/queues/stats` is `available: true` with all 7 queues listed, `/admin/dashboard` reports
+`redis: connected`. Nothing is blocking the queue layer any more — what's left is proving the product
+actually runs. Production holds **12 client rows**, all of them the owner's own test accounts (11
+obvious fixtures + `Gs Techno` = `sarveshharmalkar1234@gmail.com`, PRO/unlimited). MRR ₹0, 0 webhook
+events in 24h. **No lead has ever been dialed in production** — the remaining work is making the
+product function and selling it, not more admin features.
 
 - [x] **1. Ship the nine admin fixes.** ✅ 2026-12-04 — pushed `0b56571`, Render deploy confirmed
   live, smoke **36/36 PASS**. `/admin/system/health` now returns `status: degraded`,
@@ -27,18 +28,27 @@ more admin features.
   ⚠️ The *other* spot-check (cancelling a client cancels its Razorpay mandate first) was **not** run
   against production — it would cancel a real subscription. Covered by the 8 regression tests only.
 
-- [ ] **2. Give the API a Redis (`REDIS_URL`).** The single functional blocker: without it BullMQ has
-  no backend, so incoming leads are stored but never dialed, and campaigns / reminders / webhook
-  retries never run.
-  - Options (the service catalog has no suitable managed Redis — verified, don't re-search it):
-    **Render Key Value** (same platform, internal URL, least friction), **Upstash**, **Redis Cloud**.
-  - **Hard requirement: `maxmemory-policy = noeviction`.** An evicting instance silently drops
-    BullMQ jobs and produces phantom “stuck call” bugs.
-  - Done when: `/admin/queues/stats` → `available: true` with queues listed, `/admin/system/health`
-    reports Redis healthy, and a test job round-trips.
+- [x] **2. Give the API a Redis (`REDIS_URL`).** ✅ 2026-12-04 — Render Key Value created, internal
+  URL set as `REDIS_URL` on the API service, service redeployed. Connection verified live:
+  `/health` → `status: healthy`, `checks.queues: "healthy"`; `/admin/system/health` →
+  `status: healthy`, `checks: {postgres: healthy, redis: healthy}`; `/admin/queues/stats` →
+  `available: true`, 7 queues (`call`, `notification`, `followup`, `reminder`, `extraction`,
+  `webhook-retry`, `email-campaign`) all at 0; `/admin/dashboard` → `systemHealth.redis: connected`.
+  **Round-trip:** no job was fired deliberately — `DEMO_MODE=false`, so a `call` job dials a phone and
+  a `notification` job sends a real WhatsApp/SMS, and a queued job cannot be cancelled. Instead the
+  existing backlog proved the write path: a `PendingJob` row (`notification`) that had been waiting
+  since 2026-11-28 15:05Z was replayed by `redis-recovery` at 2026-12-03 22:05:01Z and marked
+  `COMPLETED` — i.e. `queue.add` succeeded against the new Redis from the API process. That replay
+  then exposed a **real bug in the stats endpoint** (fixed, see the 2026-12-04 entry below); once the
+  fix is deployed, the notification queue showing `completed`/`failed` ≥ 1 is the proof a worker
+  consumed the job.
 
 - [ ] **3. Prove one lead end-to-end in production.** Nobody has done this. Fresh account → webhook
   ingest → agent dials → call logged → booking created → credit decremented.
+  - Also the first live queue round-trip (step 2 left worker consumption unproven): poll
+    `/admin/queues/stats` right after ingest and watch the `call` job move `delayed` → `waiting` →
+    `active` → `completed`. The replayed `notification` job should already show up as `completed`
+    (or `failed`, with its reason) once the queue-stats fix is live.
   - Done when: one lead traverses the whole path and shows up correctly in the client dashboard and
     in `/admin/calls`. This is the real acceptance test; every admin number is untrustworthy until
     it passes.
@@ -760,3 +770,62 @@ first time a real client is cancelled.
 **Next:** step 2 — create the Render Key Value with `maxmemory-policy = noeviction` in the **same
 region** as the API service, then set `REDIS_URL` to its internal URL. Every remaining step is
 blocked on it.
+
+---
+
+## 2026-12-04 03:50 IST — Go-live step 2 DONE (Redis live); fixed a queue-stats `WRONGTYPE` bug
+
+**Step 2 verified live** after `REDIS_URL` was set on the API service:
+
+| endpoint | result |
+| --- | --- |
+| `/health` | `status: healthy`, `checks.queues: "healthy"`, `integrations` all configured |
+| `/admin/system/health` | `status: healthy`, `checks: { postgres: healthy, redis: healthy }` |
+| `/admin/queues/stats` | `available: true`, all 7 queues listed |
+| `/admin/dashboard` | `systemHealth: { postgres: connected, redis: connected }` |
+
+The queue layer is no longer the blocker.
+
+### The bug the first real job found
+
+The moment a queue actually held a job, `/admin/queues/stats` returned for it:
+`{"name":"notification","error":"WRONGTYPE Operation against a key holding the wrong kind of value"}`
+— while still reporting `available: true` and silently leaving that queue out of the totals.
+
+**Root cause:** BullMQ v5 does not use one Redis type for all job states. Its own
+`commandByType` (`bullmq/dist/cjs/classes/queue-getters.js`) is the source of truth:
+`wait` and `active` are **lists** (`llen`/`lrange`), while `delayed`, `failed` and `completed` are
+**sorted sets** (`zcard`/`zrange`). `queues.ts` used `llen`/`lrange` for all five. With zero jobs
+the keys don't exist, Redis returns `0` and nothing throws — which is why every earlier smoke run and
+all 36 checks passed. The bug only appears once a queue has completed or failed something, i.e.
+exactly when an operator would be looking at it.
+
+**Second bug in the same block:** `latestError` did `JSON.parse(lrange(':failed')[0])`. In v5 the set
+member is a **job ID**, not job JSON — the reason lives on the job hash as field `failedReason`. So
+it would have thrown (or parsed nothing) even after the type fix.
+
+**Third and fourth:** `/admin/queues/:name/retry` and `/admin/queues/:name/flush-completed` counted
+with `llen(':failed')` / `llen(':completed')` before and after — both would throw `WRONGTYPE` on any
+queue with real failures or completions, i.e. both admin mutation buttons were dead in practice.
+
+**Fix (`server/src/routes/admin/queues.ts`):** `zcard` for `delayed`/`failed`/`completed`, `zrange
+-1 -1` + `hget(:<jobId>, "failedReason")` for `latestError` (a zset index of 0 is the *oldest* job,
+so the newest is the last entry), `zcard` in both mutation endpoints, and the key naming comment
+corrected to record the list-vs-zset split.
+
+**Tests:** two new regression tests in `server/src/__tests__/admin-routes.test.ts` (10/10 pass) with a
+Redis mock that reproduces the real typing — a list command against a zset throws `WRONGTYPE` — so a
+regression fails instead of returning a silent `0`. `tsc --noEmit` exit 0. Temporary Prisma probe
+used to find the stuck job was deleted; no source change beyond the route and the test file.
+
+**Evidence the queue write path works:** `PendingJob` row (queue `notification`, created
+2026-11-28 15:05:00Z while Redis was absent) was replayed at 2026-12-03 22:05:01Z and set to
+`COMPLETED`; 25 such rows are all `COMPLETED` and none are `PENDING`.
+
+**Deploy:** the fix is committed locally but **not pushed** — the step-1 PAT was revoked after use,
+as instructed. Push with a classic PAT, let Render rebuild, then re-read `/admin/queues/stats`: the
+`notification` queue must report a real `completed` (or `failed` + `latestError`) count instead of the
+`WRONGTYPE` object. That reading is also the last missing piece of step 2's verification.
+
+**Next:** step 3 — one lead end-to-end in production, watching the `call` queue move
+`delayed` → `waiting` → `active` → `completed`.

@@ -18,6 +18,7 @@ vi.mock("../services/account-cleanup.service", () => ({
 import adminClientRoutes from "../routes/admin/clients";
 import adminAnalyticsRoutes from "../routes/admin/analytics";
 import adminPaymentRoutes from "../routes/admin/payments";
+import adminQueueRoutes from "../routes/admin/queues";
 import { cancelSubscription } from "../services/razorpay.service";
 import { cleanupBrokerResources } from "../services/account-cleanup.service";
 
@@ -245,6 +246,98 @@ describe("admin health reporting", () => {
 
     expect(result.checks).toEqual({ postgres: "healthy", redis: "healthy" });
     expect(result.status).toBe("healthy");
+  });
+});
+
+/**
+ * Redis mock that reproduces BullMQ v5 typing: `wait`/`active` are lists,
+ * `delayed`/`failed`/`completed` are sorted sets. Calling a list command on a
+ * zset throws WRONGTYPE, exactly like real Redis — which is how the production
+ * notification queue (the first ever to complete a job) broke this endpoint.
+ */
+function makeQueueRedis(spec: {
+  queue: string;
+  completed?: string[];
+  failed?: { id: string; reason?: string }[];
+}) {
+  const zsets = new Map<string, string[]>();
+  const hashes = new Map<string, Record<string, string>>();
+
+  if (spec.completed?.length) zsets.set(`bull:${spec.queue}:completed`, spec.completed);
+  if (spec.failed?.length) {
+    zsets.set(`bull:${spec.queue}:failed`, spec.failed.map((f) => f.id));
+    for (const f of spec.failed) {
+      hashes.set(`bull:${spec.queue}:${f.id}`, { failedReason: f.reason ?? "" });
+    }
+  }
+
+  const wrongType = (cmd: string, key: string) =>
+    new Error(`WRONGTYPE Operation against a key holding the wrong kind of value (${cmd} ${key})`);
+
+  return {
+    llen: vi.fn(async (key: string) => {
+      if (zsets.has(key)) throw wrongType("llen", key);
+      return 0;
+    }),
+    lrange: vi.fn(async (key: string) => {
+      if (zsets.has(key)) throw wrongType("lrange", key);
+      return [];
+    }),
+    zcard: vi.fn(async (key: string) => zsets.get(key)?.length ?? 0),
+    zrange: vi.fn(async (key: string, start: number, stop: number) => {
+      const members = zsets.get(key);
+      if (!members) return [];
+      // The newest member has the highest score, i.e. a negative index.
+      return stop < 0 ? [members[members.length - 1]] : [members[start]];
+    }),
+    hget: vi.fn(async (key: string, field: string) => hashes.get(key)?.[field] ?? null),
+  };
+}
+
+describe("admin queue stats read the key types BullMQ actually uses", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function stats(redis: any) {
+    const { handlers } = await buildApp(adminQueueRoutes, makePrisma(), { redis });
+    const entry = handlers.get("GET /admin/queues/stats");
+    expect(entry).toBeDefined();
+    return (await entry!.handler({} as any, makeReply())) as any;
+  }
+
+  it("counts completed jobs with zcard instead of throwing WRONGTYPE", async () => {
+    const redis = makeQueueRedis({
+      queue: "notification",
+      completed: ["notify:CALL_COMPLETED:lead-1"],
+    });
+
+    const body = await stats(redis);
+    const notification = body.queues.find((q: any) => q.name === "notification");
+
+    expect(body.available).toBe(true);
+    expect(notification.error).toBeUndefined();
+    expect(notification.completed).toBe(1);
+    expect(redis.llen).not.toHaveBeenCalledWith("bull:notification:completed");
+  });
+
+  it("reads latestError from the newest job hash — the failed set only holds ids", async () => {
+    const redis = makeQueueRedis({
+      queue: "call",
+      failed: [
+        { id: "call:lead-1:QUALIFICATION:1", reason: "Lead not found" },
+        { id: "call:lead-2:QUALIFICATION:1", reason: "Agent unavailable" },
+      ],
+    });
+
+    const body = await stats(redis);
+    const call = body.queues.find((q: any) => q.name === "call");
+
+    expect(call.failed).toBe(2);
+    expect(call.latestError).toBe("Agent unavailable");
+    expect(body.failedJobs).toBe(2);
+    // The set member is an id, not job JSON — parsing it used to throw.
+    expect(redis.lrange).not.toHaveBeenCalled();
   });
 });
 

@@ -68,32 +68,37 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
       QUEUE_NAMES.map(async (name) => {
         const prefix = `bull:${name}`;
 
-        // Key naming convention for BullMQ v5:
+        // Key naming convention for BullMQ v5 (see `commandByType` in
+        // bullmq/queue-getters): `wait` and `active` are LISTS, while
+        // `delayed`, `failed` and `completed` are SORTED SETS. Using `llen` on a
+        // zset throws WRONGTYPE, which made this endpoint return an error object
+        // for any queue that had ever completed or failed a job.
         //   bull:<name>:wait             — list of waiting jobs
         //   bull:<name>:active           — list of active jobs
         //   bull:<name>:delayed          — sorted set of delayed jobs
-        //   bull:<name>:failed           — list of failed jobs
-        //   bull:<name>:completed        — list of completed jobs
+        //   bull:<name>:failed           — sorted set of failed job IDs
+        //   bull:<name>:completed        — sorted set of completed job IDs
+        //   bull:<name>:<jobId>           — hash; carries `failedReason`
         //   bull:<name>:meta             — hash; field `paused` = "1" when paused
         const [waiting, active, delayed, failed, completed, pausedFlag] = await Promise.all([
           redis.llen(`${prefix}:wait`),
           redis.llen(`${prefix}:active`),
           redis.zcard(`${prefix}:delayed`),
-          redis.llen(`${prefix}:failed`),
-          redis.llen(`${prefix}:completed`),
+          redis.zcard(`${prefix}:failed`),
+          redis.zcard(`${prefix}:completed`),
           redis.hget(`${prefix}:meta`, "paused"),
         ]);
 
-        // Get the most recent failed job for error insights
+        // Get the most recent failed job for error insights. The set holds job
+        // IDs, not job JSON — the reason lives on the job hash. Zset scores are
+        // timestamps, so the newest entry is the last one, not index 0.
         let latestError: string | null = null;
         if (failed > 0) {
           try {
-            const recentFailed = await redis.lrange(`${prefix}:failed`, 0, 0);
+            const recentFailed = await redis.zrange(`${prefix}:failed`, -1, -1);
             if (recentFailed.length > 0) {
-              const parsed = JSON.parse(recentFailed[0]);
-              latestError = parsed.failedReason
-                ? parsed.failedReason.slice(0, 200)
-                : null;
+              const reason = await redis.hget(`${prefix}:${recentFailed[0]}`, "failedReason");
+              latestError = reason ? reason.slice(0, 200) : null;
             }
           } catch {
             // best-effort
@@ -161,7 +166,7 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
     }
 
     const prefix = `bull:${name}`;
-    const before = await redis.llen(`${prefix}:failed`);
+    const before = await redis.zcard(`${prefix}:failed`);
 
     if (before > 0) {
       // BullMQ moves the jobs back to `wait`, clears failedReason and keeps
@@ -171,7 +176,7 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
       );
     }
 
-    const after = await redis.llen(`${prefix}:failed`);
+    const after = await redis.zcard(`${prefix}:failed`);
     const retried = Math.max(0, before - after);
 
     fastify.log.info({ queue: name, retried }, "Retried failed queue jobs");
@@ -198,18 +203,18 @@ export default async function adminQueueRoutes(fastify: FastifyInstance) {
     }
 
     const prefix = `bull:${name}`;
-    const before = await redis.llen(`${prefix}:completed`);
+    const before = await redis.zcard(`${prefix}:completed`);
 
     await withQueue(fastify, name, async (queue) => {
-      // clean() removes the job hashes too; deleting the list alone leaks
-      // one hash per completed job. Batch until the list stops shrinking.
+      // clean() removes the job hashes too; deleting the zset alone leaks
+      // one hash per completed job. Batch until the set stops shrinking.
       for (;;) {
         const removed = await queue.clean(0, 1000, "completed");
         if (removed.length < 1000) break;
       }
     });
 
-    const after = await redis.llen(`${prefix}:completed`);
+    const after = await redis.zcard(`${prefix}:completed`);
     const flushed = Math.max(0, before - after);
 
     fastify.log.info({ queue: name, flushed }, "Flushed completed queue jobs");
