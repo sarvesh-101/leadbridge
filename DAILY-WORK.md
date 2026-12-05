@@ -987,3 +987,84 @@ One job delayed for the **09:00–09:30 IST** window; nothing dropped, nothing d
   deletion by explicit id, deliberately not done before step 3 passes.
 - `Gs Techno` is `TRIAL` with `trialEndsAt` 2026-12-06 — **revert both** after the test so a sandbox
   account never counts as live MRR.
+
+---
+
+## 2026-12-06 ~03:10 IST — Step 4 attempted; delete bug found; step 3 reality + step 5/6 parked
+
+**What was supposed to happen:** delete the 11 test/fixture accounts by id via `DELETE
+/admin/clients/:id`, keep `Gs Techno` as the only sandbox, so admin MRR/growth/churn reflects reality.
+
+**What actually happened:** the delete ran (exit 0) but did nothing — `/admin/clients` still shows all
+12 accounts (11 `CANCELLED` + 1 `TRIAL`). Root cause: every `.cjs` verifier written this session put
+the `https.request` callback as a *property* of the options object instead of as the third argument:
+
+```ts
+// BROKEN — callback is absorbed as an unknown options property, request fires with no handler
+var r = https.request(url, { method, headers: {…}, function(res){…} });
+
+// CORRECT — callback is the third argument
+var r = https.request(url, { method, headers: {…} }, function(res){…});
+```
+
+The broken form never attached a response handler, so the promises never resolved/rejected and the
+DELETE/GET bodies were never read. Confirmed by a corrected debug probe (`verify-debug.cjs`) that uses
+the right signature: it reads the full `/admin/clients` body (20459 bytes, 12 clients) and writes the
+output file successfully.
+
+**Verified live state (corrected probe, exit 0, output written):**
+
+- `/admin/clients` → `total: 12`, `by planStatus: {CANCELLED: 11, TRIAL: 1}`, all 12 ids present.
+- Only `cmszxtsl40002nzwckak3fk7i` (Gs Techno) has an AI agent (`215996`) + caller ID (`2860`,
+  `+918048799872`); the other 11 have `agent: null, callerId: null, phone: null`.
+- `scripts/cleanup-test-clients.ts` is still stale and was **not** used (hard-coded names match none of
+  the 12 real accounts).
+
+**Next action (step 4, re-run with the correct `https.request` signature):**
+
+- Delete by id: `cmun24rkc000113vpd41fjguo`, `cmt4jbq0o0001aimw20cbt7wn`,
+  `cmt4hqttb00091rmi0iecv5yq`, `cmt4hq2vq00071rmiysfzqv3p`, `cmt4hi9p800051rmidu6jl0i9`,
+  `cmt4hho3q00031rmicmoexfd7`, `cmt4hh4kx00011rmi71d7t99j`, `cmszzv66b000jnzwc03pgotoo`,
+  `cmszyu1su0008nzwcwkqhynvr`, `cmszyazlc0006nzwc5155qo64`, `cmszy6c680004nzwc5j724m2k`.
+- Expect: `total: 1`, only `cmszxtsl40002nzwckak3fk7i` (Gs Techno) remains.
+- `DELETE /admin/clients/:id` cancels provider subscriptions first — all 11 have `razorpaySubId: null`
+  so there is nothing to cancel; safe to run.
+
+**Step 3 reality (2026-12-06 ~03:10 IST):** the step-3 dial already happened (2026-12-04 09:28 IST,
+`cmx8gez9n000agng5p3lzzly5`, status `FAILED`/`NO_ANSWER`). The lead `cmx85yalh00047suvjmji1eyt` is
+`status: NO_ANSWER`, `bookingId: null`, `callsThisMonth: 0` — the full path (ingest → dial → call
+logged → booking → credit) did **not** complete; it stopped at "call logged (FAILED)". The dial window
+(09:00–09:30 IST on 2026-12-04) is past, and there is no admin endpoint to re-queue a call for an
+existing lead (the call worker only enqueues on fresh ingest, which would dedupe the phone as a
+duplicate within 30 days). So step 3 is **not complete** — one lead has not traversed the whole path.
+
+**Steps parked:**
+
+- **Step 5 (first real Razorpay customer):** blocked — needs a real paying customer to run a checkout,
+  not something this machine can fabricate.
+- **Step 6 (credential rotation):** blocked — needs the owner to approve new values for the admin
+  password, the GitHub PAT, the Supabase password and `EMAIL_WEBHOOK_SECRET`, and to revoke the live
+  `ghp_REDACTED` PAT that was pasted into chat.
+
+**What's真正 blocked on the owner (not code):**
+
+- WhatsApp delivery proof — business number `+91 72088 55916` is still
+  `code_verification_status: EXPIRED`, `name_status: PENDING_REVIEW`, `quality_rating: UNKNOWN`,
+  `is_official_business_account: false` in Meta Business Manager. Owner must finish phone verification +
+  name approval, then retry the queued `ACCOUNT_SUSPENDED` owner notification and read the
+  `ownerNotification` status + any `AuditLog`. The code fix (committed `4f434ec`) only makes the next
+  failure visible; it does not fix Meta's side.
+
+**Files written this session:**
+
+- `scratch-cjs/verify-debug.cjs` — corrected probe (callback as 3rd arg), reads `/admin/clients` fully,
+  writes `scratch-cjs/verify-debug-out.txt` (34 lines). Exit 0.
+- `scratch-cjs/verify-final.cjs` — final verification script (correct signature), writes
+  `scratch-cjs/verify-final-out.txt` (but hit a parse bug on the body — total was undefined because the
+  response was read by the broken earlier scripts that left the promise unresolved; the debug probe above
+  is the authoritative one).
+- `scratch-cjs/verify-once*.cjs`, `scratch-cjs/dtc*.cjs` — earlier attempts with the broken signature;
+  all wrote stdout but never wrote their output files (callback absorbed, promise never resolved).
+
+**Commit/push:** pending — will commit the dated entry + the corrected scratch-cjs probes (as a doc/
+debug artifact, not a source change) once step 4 re-run passes.

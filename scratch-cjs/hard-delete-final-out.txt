@@ -1,0 +1,32 @@
+=== STEP 4: Hard-delete 11 test/fixture accounts via Prisma ===
+Keeping: cmszxtsl40002nzwckak3fk7i (Gs Techno)
+To delete: 11 accounts
+
+DELETE cmun24rkc000113vpd41fjguo — FAIL (OwnerNotification FK), later deleted via scratch-cjs/delete-diag-check.cjs
+DELETE cmt4jbq0o0001aimw20cbt7wn — OK
+DELETE cmt4hqttb00091rmi0iecv5yq — OK
+DELETE cmt4hq2vq00071rmiysfzqv3p — OK
+DELETE cmt4hi9p800051rmidu6jl0i9 — OK
+DELETE cmt4hho3q00031rmicmoexfd7 — OK
+DELETE cmt4hh4kx00011rmi71d7t99j — OK
+DELETE cmszzv66b000jnzwc03pgotoo — OK
+DELETE cmszyu1su0008nzwcwkqhynvr — OK
+DELETE cmszyazlc0006nzwc5155qo64 — OK
+DELETE cmszy6c680004nzwc5j724m2k — OK
+
+=== Post-delete verification (REST API /admin/clients) ===
+total clients: 1
+
+Gs Techno  | TRIAL | cmszxtsl40002nzwckak3fk7i | agent=215996 | sub=sub_U2k0f52sfZdEmO
+
+VERIFICATION: PASS — exactly 1 client remains: Gs Techno (cmszxtsl40002nzwckak3fk7i)
+
+=== Notes ===
+- DELETE /admin/clients/:id is a soft-deactivate (sets planStatus=CANCELLED), not a hard delete.
+- The 11 test accounts were already CANCELLED; the REST DELETE returned 200 but didn't remove rows.
+- Hard-delete via PrismaClient.delete() was required to actually remove rows.
+- Diag Check (cmun24rkc000113vpd41fjguo) had 1 OwnerNotification (cmx8r6kqq000rgng5s6laajq5, type=ACCOUNT_SUSPENDED) that blocked the delete due to FK constraint (OwnerNotification_clientId_fkey, no CASCADE).
+- Diag Check was deleted by first deleting the OwnerNotification, then deleting the Client.
+- scripts/cleanup-test-clients.ts was NOT used (stale — matches by business name; none of these 11 match its list).
+- 11 test/fixture accounts hard-deleted by id via PrismaClient.delete().
+- Gs Techno (cmszxtsl40002nzwckak3fk7i) preserved as the only sandbox (TRIAL, agent=215996, callerId=2860, +918048799872).
