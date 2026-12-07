@@ -1,8 +1,61 @@
 # DAILY-WORK.md — Converza go-live status
 
-> **Last updated:** 2026-12-04  
+> **Last updated:** 2026-12-08  
 > **Owner:** Chetan (platform) · AI agent (execution)  
 > **Source of truth:** this file + `docs/GO-LIVE-RUNBOOK.md` (steps) + `docs/plan-margins.md` (pricing)
+
+---
+
+## 🏁 CUT LINE — v1 is 4 gates away, not 50 tasks (2026-12-08)
+
+**The honest state:** the code is not the bottleneck. 176 commits, 584 files, 56 markdown
+docs, a 316-test suite, nine deployed defect fixes — and **zero completed calls and zero
+customers**. Every session has found a real bug, fixed it, written a log entry, and shipped
+nothing anyone paid for. That loop is the thing to kill, not another feature.
+
+**v1 "final product" is done when all four are true. Nothing else counts.**
+
+| # | Gate | Who | Done when |
+|---|---|---|---|
+| **G1** | One lead end-to-end in production | me + you answering a phone | ingest → dial answers → call row with transcript → credit decremented |
+| **G2** | One real paying customer | you (checkout at the keyboard) | external account ACTIVE, real payment row, GST invoice |
+| **G3** | 3 brokers on trial from outreach | you (calls/DMs) | 3 real signups, at least 1 testimonial |
+| **G4** | Hygiene | you in dashboards, me in code | creds rotated, fixtures gone (done 2026-12-06), visual pass |
+
+**Freeze rule until G1 passes:** no new feature, no rebrand, no mobile sweep, no infra rename,
+no new markdown file, no admin console work. If a bug blocks G1–G3, fix it in ≤45 minutes and
+ship it the same day; otherwise it goes on the deferred list at the bottom of this file.
+
+### The 7-day sequence
+
+- **Day 1 (today) — G1 attempt #2.** The re-dial endpoint now exists
+  (`POST /admin/leads/:id/re-dial`, commit `74fa053`, 10 tests) so a failed dial is no longer a
+dead end. Push → deploy → re-dial lead `cmx85yalh00047suvjmji1eyt` to a number you will answer
+→ answer the call → read `/admin/calls` for the transcript and the lead's credit decrement.
+  *Fallback if the dial still fails:* the 11 historical calls on this account are all NO_ANSWER,
+  which points at the agent/caller-ID leg, not scheduling — check Omnidim's own dashboard for the
+  dispatch id before touching our code again.
+- **Day 2 — G2 prep.** Revert `Gs Techno` to `PAST_DUE` + original `trialEndsAt`; confirm the
+  three live Razorpay plan IDs+amounts; create the dashboard webhook (7 events). One ₹5 UPI
+  mandate run from a phone.
+- **Day 3 — G2.** Sit with a real broker (or a friend's business) and take one real payment.
+  Do not build anything until the invoice PDF shows GSTIN + GS TECHNO.
+- **Day 4–5 — G3.** 20 outreach touches from `outreach/demo-hitlist.md` + `docs/LEAD-TARGET-FILE.md`.
+  Target: 3 trials. Each trial is a G1 run — watch it, don't code it.
+- **Day 6 — G4.** Rotate admin password / Supabase password / `EMAIL_WEBHOOK_SECRET` / GitHub PAT;
+  30-minute browser pass over login → dashboard → leads → billing at desktop + 390px.
+- **Day 7 — declare it.** Tag `v1.0`, move the deferred list to `docs/BACKLOG.md`, stop logging.
+
+**Deferred until after G2 (do not touch before):** WhatsApp business-number verification (Meta
+side, blocks notifications but *not* calls), rebrand to Converza everywhere, `render.yaml` service
+rename, metrics/infra renames, DLT/DND registry, PRO call cap re-tune, mobile 390px sweep beyond
+G4's login/dashboard/billing pass, `Client.inboundToken` policy, IMAP live-mailbox proof.
+
+**External blockers that are not yours to code around:**
+- WhatsApp `+91 72088 55916` — `code_verification_status: EXPIRED`, `name_status: PENDING_REVIEW`.
+  Sends return a wamid and get dropped. Fix in Meta Business Manager; it does not block G1/G2.
+- Razorpay recurring cap ₹15,000 — every tier charges above it, so a real tier charge needs
+  eMandate/NetBanking, not UPI AutoPay.
 
 ---
 
@@ -1068,3 +1121,34 @@ duplicate within 30 days). So step 3 is **not complete** — one lead has not tr
 
 **Commit/push:** pending — will commit the dated entry + the corrected scratch-cjs probes (as a doc/
 debug artifact, not a source change) once step 4 re-run passes.
+
+---
+
+## 2026-12-08 — Re-dial endpoint committed; v1 cut line set
+
+**What was actually blocking step 3:** once a dial fails there was no way back in. Re-ingesting the
+same phone is dedupe-suppressed for 30 days, `POST /client/leads` does not enqueue, and the call
+worker only enqueues on fresh ingest — so a NO_ANSWER lead was permanently un-dialable without
+writing a scratch script against Redis. That was a product gap, not a test problem.
+
+**Fix (`74fa053`):** `POST /admin/leads/:id/re-dial` enqueues a fresh QUALIFICATION attempt on an
+existing lead and writes nothing itself (the worker still creates the Call row). Gates mirror the
+worker's pre-dispatch checks so it cannot queue a job that will be skipped: callable status
+(PENDING / NO_ANSWER / CALL_FAILED), `callAttempts < maxAttempts`, account TRIAL/ACTIVE, trial
+lead cap. Attempt is `callAttempts + 1` — the same counter the worker increments atomically — not a
+count of Call rows, which drifts when a dispatch fails after the row is created. Idempotent: a
+pending job for that attempt is returned instead of enqueued twice. Out-of-window calls get the
+delay to the next 09:00 IST window start. Redis-down falls back to the `PendingJob` spool and says
+so (`via: "db-pending-job"`).
+
+**Verified:** `tsc --noEmit` exit 0; `vitest run src/__tests__/lead-retry.test.ts` → **10 passed**
+(404/409/403 gates, attempt numbering, window delay, idempotency, DB spool, 503). Not yet verified
+live — the build is local, `origin/main` is 1 commit behind, and pushing needs a classic PAT with
+`repo` scope (fine-grained tokens still 403 — see the 2026-12-04 03:15 IST entry).
+
+**Decision recorded at the top of this file:** v1 is four gates (G1 one lead end-to-end · G2 one
+paying customer · G3 three trials · G4 hygiene). Feature freeze until G1 passes. Everything else —
+rebrand, mobile sweep, infra renames, WhatsApp verification — is deferred to the list in that section.
+
+**Next action:** push and deploy, then re-dial lead `cmx85yalh00047suvjmji1eyt` to a number that
+will be answered and watch `/admin/calls` + the lead's credit decrement.
