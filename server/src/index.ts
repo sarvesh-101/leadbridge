@@ -113,6 +113,7 @@ import adminWhatsAppRoutes from "./routes/admin/whatsapp-config";
 import adminIntegrationRoutes from "./routes/admin/integrations";
 import adminProofRoutes from "./routes/admin/proof";
 import { adminLeadErasureRoutes } from "./routes/admin/lead-erasure";
+import adminLeadRetryRoutes from "./routes/admin/lead-retry";
 import clientProofRoutes from "./routes/client/proof";
 import onboardingTestRoutes from "./routes/client/onboarding-test";
 
@@ -437,6 +438,7 @@ export async function buildServer() {
   // V2 (T11/T14): admin proof + profitability, DPDP lead erasure.
   await server.register(adminProofRoutes, { prefix: apiPrefix });
   await server.register(adminLeadErasureRoutes, { prefix: apiPrefix });
+  await server.register(adminLeadRetryRoutes, { prefix: apiPrefix });
 
 
   // Client routes
