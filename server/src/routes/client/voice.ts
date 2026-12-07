@@ -137,10 +137,13 @@ export default async function clientVoiceRoutes(fastify: FastifyInstance) {
       });
     }
 
-    const languages =
-      request.body.languages?.length
-        ? toOmnidimLanguageNames(request.body.languages)
-        : toOmnidimLanguageNames([request.body.language]) || DEFAULT_AGENT_LANGUAGES;
+    // `toOmnidimLanguageNames` always returns an array, so `|| DEFAULT` never
+    // fired — an agent created without a language got an empty list. Fall back
+    // when nothing mapped.
+    const requestedLanguages = request.body.languages?.length
+      ? toOmnidimLanguageNames(request.body.languages)
+      : toOmnidimLanguageNames([request.body.language]);
+    const languages = requestedLanguages.length ? requestedLanguages : DEFAULT_AGENT_LANGUAGES;
 
     const voiceAI = getVoiceAIProvider();
     let agent;

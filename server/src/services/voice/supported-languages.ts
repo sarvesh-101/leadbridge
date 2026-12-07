@@ -24,7 +24,10 @@ export const SUPPORTED_AGENT_LANGUAGES: AgentLanguage[] = [
   // ─── Indian languages (Omnidim full support) ─────────────────────
   { omnidimName: "Hinglish", label: "Hinglish (Hindi + English)", region: "indian" },
   { omnidimName: "Hindi", label: "Hindi", code: "hi-IN", region: "indian" },
-  { omnidimName: "English", label: "English", code: "en-IN", region: "indian" },
+  // Omnidim's picker calls English "English (India)" — plain "English" is
+  // rejected ("None of the supplied languages exist"), which used to make
+  // every agent created from the dashboard fail when English was selected.
+  { omnidimName: "English (India)", label: "English", code: "en-IN", region: "indian" },
   { omnidimName: "Tamil", label: "Tamil", code: "ta-IN", region: "indian" },
   { omnidimName: "Telugu", label: "Telugu", code: "te-IN", region: "indian" },
   { omnidimName: "Bengali", label: "Bengali", code: "bn-IN", region: "indian" },
@@ -49,7 +52,7 @@ export const SUPPORTED_AGENT_LANGUAGES: AgentLanguage[] = [
 ];
 
 /** Default agent languages (legacy `language` values map into this). */
-export const DEFAULT_AGENT_LANGUAGES = ["Hinglish", "English"];
+export const DEFAULT_AGENT_LANGUAGES = ["Hindi", "English (India)"];
 
 /**
  * Map legacy/DB language values (`hinglish`, `hi-IN`, …) to Omnidim display names.
@@ -61,6 +64,13 @@ export function toOmnidimLanguageNames(values: (string | null | undefined)[]): s
     if (!raw) continue;
     const v = raw.trim();
     if (!v) continue;
+
+    // Hinglish is not an Omnidim language — it is Hindi speech mixed with
+    // English, which the agent produces from Hindi + English (India).
+    if (v.toLowerCase() === "hinglish") {
+      names.push("Hindi", "English (India)");
+      continue;
+    }
 
     // Exact display-name match (case-insensitive)
     const direct = SUPPORTED_AGENT_LANGUAGES.find(
@@ -79,12 +89,8 @@ export function toOmnidimLanguageNames(values: (string | null | undefined)[]): s
       names.push(byCode.omnidimName);
       continue;
     }
-    if (v.toLowerCase() === "hinglish") {
-      names.push("Hinglish");
-      continue;
-    }
     if (v.toLowerCase().startsWith("en")) {
-      names.push("English");
+      names.push("English (India)");
       continue;
     }
     if (v.toLowerCase().startsWith("hi")) {

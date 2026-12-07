@@ -39,8 +39,36 @@ export default async function omnidimensionWebhookRoutes(fastify: FastifyInstanc
       return reply.status(200).send({ error: "Missing call_sid" });
     }
 
+    // Find the call record.
+    // Omnidim's webhook identifies a call by `call_sid` ("call_1796595846638_…")
+    // and `call_id` (the numeric call log id), but dispatch only returns the
+    // numeric `call_request_id` — which is what `Call.omnidimensionCallId` holds
+    // right after a dispatch. Matching only on call_sid therefore failed for
+    // every outbound call and the whole post-call pipeline was skipped. Accept
+    // any of the three identifiers Omnidim sends.
+    const callIdCandidates = [
+      event.call_sid, event.call_id, event.call_request_id,
+    ]
+      .filter((v) => v !== undefined && v !== null && v !== "")
+      .map((v) => String(v));
+
+    const call = await fastify.prisma.call.findFirst({
+      where: { omnidimensionCallId: { in: callIdCandidates } },
+      include: { lead: true, client: true },
+    });
+
+    if (!call) {
+      fastify.log.warn({ callLogId }, "Call record not found — enqueuing webhook retry");
+      await enqueueWebhookRetry(event, 2000);
+      return reply.status(200).send({ queued: true });
+    }
+
     // ─── Idempotency check ────────────────────────────────────────
-    // Skip idempotency for in-progress/ringing events (they're benign duplicates)
+    // Claimed only AFTER the call record is found. It used to run first and mark
+    // the event as processed even when no Call row existed yet, which poisoned
+    // the key: the queued retry that actually knew the call was then rejected as
+    // a "duplicate" and the post-call pipeline never ran for that call.
+    // Skip for in-progress/ringing events (they're benign duplicates).
     if (callStatus !== "in-progress" && callStatus !== "ringing") {
       const duplicate = await isDuplicate(fastify, "omnidimension", callLogId, 3600);
       if (duplicate) {
@@ -49,16 +77,16 @@ export default async function omnidimensionWebhookRoutes(fastify: FastifyInstanc
       }
     }
 
-    // Find the call record
-    const call = await fastify.prisma.call.findFirst({
-      where: { omnidimensionCallId: callLogId },
-      include: { lead: true, client: true },
-    });
-
-    if (!call) {
-      fastify.log.warn({ callLogId }, "Call record not found — enqueuing webhook retry");
-      await enqueueWebhookRetry(event, 2000);
-      return reply.status(200).send({ queued: true });
+    // Re-key the call on the canonical `call_sid` so every later event for this
+    // call (and the idempotency marker) resolves without the extra candidates.
+    const canonicalCallSid = (event.call_sid as string | undefined) || null;
+    if (canonicalCallSid && call.omnidimensionCallId !== canonicalCallSid) {
+      await fastify.prisma.call.update({
+        where: { id: call.id },
+        data: { omnidimensionCallId: canonicalCallSid },
+      }).catch((err: Error) => {
+        fastify.log.warn({ err: err.message, callId: call.id }, "Could not re-key call to call_sid");
+      });
     }
 
     const lead = call.lead;
