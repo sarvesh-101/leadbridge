@@ -25,9 +25,16 @@ const webhookRetryWorker = new Worker<WebhookRetryJob>(
 
     job.log(`Retry attempt ${retryCount + 1} for call ${callLogId}`);
 
-    // Try to find the call record now — it should exist if the delay was enough
+    // Try to find the call record now — it should exist if the delay was enough.
+    // Match any identifier Omnidim sends: dispatch stores the numeric
+    // `call_request_id` in Call.omnidimensionCallId, while the payload's
+    // `call_sid` is a different string, so a call_sid-only lookup never matched.
+    const callIdCandidates = [payload.call_sid, payload.call_id, payload.call_request_id]
+      .filter((v) => v !== undefined && v !== null && v !== "")
+      .map((v) => String(v));
+
     const call = await prisma.call.findFirst({
-      where: { omnidimensionCallId: callLogId },
+      where: { omnidimensionCallId: { in: callIdCandidates } },
       include: { lead: true },
     });
 
