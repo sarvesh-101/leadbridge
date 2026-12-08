@@ -11,6 +11,9 @@ import { LeadStatus } from "@prisma/client";
  *   - lead must be in a callable status (PENDING / NO_ANSWER / CALL_FAILED)
  *   - maxAttempts must not already be exhausted
  *   - client must be TRIAL or ACTIVE
+ *   - client must have an AI agent and a caller ID — Omnidim rejects a
+ *     dispatch without either, and the worker only discovers that after
+ *     flipping the lead to CALLING and spending an attempt
  *   - trial lead cap must not be full (50 leads-with-calls for TRIAL)
  *
  * Attempt number: `lead.callAttempts + 1` — the same counter the call worker
@@ -39,7 +42,17 @@ export default async function adminLeadRetryRoutes(fastify: FastifyInstance) {
     const lead = await fastify.prisma.lead.findUnique({
       where: { id: leadId },
       include: {
-        client: { select: { id: true, businessName: true, planStatus: true, plan: true } },
+        client: {
+          select: {
+            id: true,
+            businessName: true,
+            planStatus: true,
+            plan: true,
+            omniAgentId: true,
+            omnidimensionAgentId: true,
+            omniPhoneNumberId: true,
+          },
+        },
       },
     });
 
@@ -76,6 +89,24 @@ export default async function adminLeadRetryRoutes(fastify: FastifyInstance) {
       return reply.status(403).send({
         error: `Client account is ${client.planStatus} — calls are blocked. Activate the account to re-dial.`,
         planStatus: client.planStatus,
+      });
+    }
+
+    // ─── Dial configuration gate ────────────────────────────────
+    // The call worker needs an agent id and a caller ID to dispatch; Omnidim
+    // rejects the request without them. Checking here means a misconfigured
+    // sandbox fails immediately with a fixable message instead of queuing a
+    // call that will burn an attempt and end as FAILED tomorrow.
+    const hasAgent = Boolean(client.omniAgentId || client.omnidimensionAgentId);
+    const hasCallerId = Boolean(client.omniPhoneNumberId);
+    if (!hasAgent || !hasCallerId) {
+      const missing: string[] = [];
+      if (!hasAgent) missing.push("AI agent");
+      if (!hasCallerId) missing.push("caller ID (phone number)");
+      return reply.status(409).send({
+        error: `Client ${client.businessName} has no ${missing.join(" or ")} configured — the AI call cannot be placed. Configure it under Dashboard → Voice, then re-dial.`,
+        missing,
+        clientId: client.id,
       });
     }
 

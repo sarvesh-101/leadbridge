@@ -72,6 +72,9 @@ function makeLead(overrides: { lead?: any; client?: any } = {}) {
       businessName: "Gs Techno",
       planStatus: "ACTIVE",
       plan: "GROWTH",
+      omniAgentId: "215996",
+      omnidimensionAgentId: 215996,
+      omniPhoneNumberId: "2860",
       ...overrides.client,
     },
   };
@@ -133,6 +136,24 @@ describe("POST /admin/leads/:id/re-dial", () => {
     const prisma = makePrisma(makeLead({ client: { planStatus: "PAST_DUE" } }));
     const res = await call(await buildApp(prisma), prisma);
     expect(res.status).toBe(403);
+    expect(mockEnqueueCall).not.toHaveBeenCalled();
+  });
+
+  it("409s when the client has no AI agent configured", async () => {
+    const prisma = makePrisma(makeLead({ client: { omniAgentId: null, omnidimensionAgentId: null } }));
+    const res = await call(await buildApp(prisma), prisma);
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ missing: ["AI agent"] });
+    expect(mockEnqueueCall).not.toHaveBeenCalled();
+  });
+
+  it("409s when the client has no caller ID — Omnidim would reject the dispatch", async () => {
+    const prisma = makePrisma(makeLead({ client: { omniPhoneNumberId: null } }));
+    const res = await call(await buildApp(prisma), prisma);
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ missing: ["caller ID (phone number)"] });
     expect(mockEnqueueCall).not.toHaveBeenCalled();
   });
 

@@ -37,11 +37,19 @@ const prismaMock = vi.hoisted(() => ({
   ownerNotification: { create: vi.fn() },
   customerNotification: { create: vi.fn() },
   call: { updateMany: vi.fn() },
+  auditLog: { create: vi.fn() },
 }));
 vi.mock("../utils/prisma-shared", () => ({ prisma: prismaMock }));
 
 vi.mock("../utils/redis-health", () => ({ getSharedRedisOptions: () => ({}) }));
 vi.mock("../services/whatsapp.service", () => ({
+  // The worker uses the result-returning variant so a Meta rejection is recorded as an
+  // audit row instead of vanishing into the SMS/email fallbacks.
+  sendTextMessageWithResult: vi.fn().mockResolvedValue({
+    messageId: "wamid.TEST",
+    error: null,
+    code: null,
+  }),
   sendTextMessage: vi.fn().mockResolvedValue("wamid.TEST"),
 }));
 vi.mock("../services/sms.service", () => ({ sendSms: vi.fn().mockResolvedValue(false) }));
@@ -72,6 +80,7 @@ describe("notification worker recipient requirements", () => {
     prismaMock.ownerNotification.create.mockResolvedValue({ id: "notif_1" });
     prismaMock.customerNotification.create.mockResolvedValue({ id: "notif_2" });
     prismaMock.call.updateMany.mockResolvedValue({ count: 0 });
+    prismaMock.auditLog.create.mockResolvedValue({ id: "audit_1" });
   });
 
   it("delivers an owner notification that has no lead (ACCOUNT_SUSPENDED)", async () => {
