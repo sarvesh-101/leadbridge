@@ -9,324 +9,397 @@
 # 🔥 TODAY'S ONGOING TASK — 2026-12-09
 
 **This is the daily reminder. Read it first every morning, work it top to bottom.**
-It is the execution checklist for v1. **All terminal work (checks, commits, pushes, API calls,
-deploy probes) is done by the agent.** You only do the items marked YOU.
+It is the execution checklist for v1, ordered so that **no task ever waits on a task below it**.
+**All terminal work (checks, commits, pushes, API calls, deploy probes) is done by the agent.**
+You only do the items marked YOU.
 
 **Labels:** **ME** = agent handles it end to end, no input needed · **YOU** = needs your phone,
 dashboard, money or a decision · **ME+YOU** = agent prepares, you approve or press the button.
 
 **The rule:** a box is ticked only after its **Done when** line is true. Writing code is not
-completion; the check output is.
+completion; the check output is. **If a box cannot be ticked today, write the blocker and whose
+action unblocks it in the dated log at the bottom — never skip ahead and never start a new feature.**
 
 ### Where we are right now (verified 2026-12-09)
 
 | Item | State |
 |---|---|
-| Branch | `main`, **5 commits unpushed** (`74fa053` re-dial, `59da187` cut line, `9dc4cb7` gate fix, `c823d64` guide, `be04f06` command-free rewrite) · working tree clean apart from untracked `scratch-cjs/` |
-| Code health | ✅ **Verified today:** server `tsc` clean, frontend `tsc` clean, suite **339 passed / 8 skipped / 0 failed** |
-| Production | `https://leadbridge-zy4o.onrender.com` — running the **old** build; these 4 commits are not deployed yet |
-| Customers | 12 client rows, 11 `CANCELLED` fixtures + `Gs Techno` (`TRIAL`, the only account with an AI agent + caller ID) |
+| Branch | `main`, **7 commits unpushed** (`74fa053` re-dial · `59da187` cut line · `9dc4cb7` gate fix · `c823d64` guide · `be04f06` command-free rewrite · `d71e7bc` phases 1.6 + 2.5 · this ordered plan (latest commit)) · working tree clean apart from untracked `scratch-cjs/` |
+| Code health | ✅ **Verified:** server `tsc` clean, frontend `tsc` clean, suite **339 passed / 8 skipped / 0 failed** |
+| Production | `https://leadbridge-zy4o.onrender.com` — running the **old** build; none of these 6 commits are deployed |
+| Customers | 12 client rows, 11 `CANCELLED` fixtures + `Gs Techno` (`TRIAL`, the only account with an AI agent `215996` + caller ID `2860` = `+91 80487 99872`) |
 | MRR | **₹0** |
 | Calls completed end-to-end | **0** — every prior dial ended `NO_ANSWER` / `FAILED` |
-| v1 gates passed | **0 of 4** |
-| Ready to onboard a stranger? | **No** — `/setup` never run in production, both email + SMS ingestion unconfigured, voice balance at `minutesPurchased: 0` |
+| v1 gates passed | **0 of 4** (plus 1.6 and 2.5, both untested in production) |
+| Ready to onboard a stranger? | **No** — `/setup` never run in production, email + SMS ingestion `unconfigured`, voice balance `minutesPurchased: 0` |
 
-**Already done:** Phase 0.1 (green tree) and Phase 0.2 (the three fixes committed as `9dc4cb7`).
-
-**The daily ritual (2 minutes):** open this section → start at the first unticked box → when it
-finishes, confirm its **Done when** line and tick it → add a dated entry below. If something is
-blocked more than a day, write the blocker and whose action unblocks it — never start a new feature
-instead.
+**Already done, do not repeat:** Phase 0.1 (green tree) and Phase 0.2 (three fixes committed `9dc4cb7`).
 
 ---
 
-## Phase 0 — Unblock the pipeline (ME; ~20 min)
+## The master order — all 20 tasks, start at #1
 
-### 0.1 ✅ Prove the tree is green — DONE 2026-12-09
+Work strictly downwards. "Needs" is what must be true before the task can start; a task marked
+*parallel* can be done in any waiting window (a deploy build, the phone window, a provider review).
+
+| # | Task | Who | Time | Needs |
+|---|---|---|---|---|
+| 1 | **0.3** Push `main` (classic PAT) | YOU + ME | 5 min | — |
+| 2 | **0.4** Confirm deploy live | ME | 10 min | #1 |
+| 3 | **1.1** Queue the re-dial | ME | 3 min | #2 |
+| 4 | **1.2** Answer the phone | YOU | 60–90 s | #3, clock 09:00–09:30 IST |
+| 5 | **1.3** Verify the whole path | ME | 10 min | #4 |
+| 6 | **1.5** Revert sandbox, close G1 | ME | 5 min | #5 |
+| 7 | **1.6.1** `/setup` on a throwaway account | ME | 30 min | #2 |
+| 8 | **1.6.2** Email forwarding end-to-end | ME+YOU | 45 min | #7 |
+| 9 | **1.6.3** Fund voice balance + test dial | YOU + ME | 5 min + wait | #7 |
+| 10 | **2.1** Payments prep (webhook, plans, tier) | *parallel* YOU+ME | 15 min | — |
+| 11 | **2.2** A real customer pays | YOU | 20 min | #8, #9, #10 |
+| 12 | **2.3** Verify the money loop, close G2 | ME | 15 min | #11 |
+| 13 | **2.5.1** Error alerting (Sentry) | *parallel* ME+YOU | 20 min | — |
+| 14 | **2.5.2** Backup **and** one restore | ME+YOU | 1 h | #10 (needs DB creds) |
+| 15 | **3.1** Pull 20 outreach names | YOU | 20 min | — |
+| 16 | **3.2** Outreach, 5 touches/day × 4 days | YOU | 30 min/day | #15 |
+| 17 | **3.3** Watch each trial like a G1 run | ME | ongoing | #16 |
+| 18 | **4.1** Rotate 4 credentials | YOU, ME checks | 20 min | #11 (Razorpay live) |
+| 19 | **4.2** 30-min visual pass | YOU + ME | 30 min | #2 |
+| 20 | **5** Tag `v1.0`, declare v1 | ME | 10 min | all of the above |
+
+**Parallel is not optional for #10 and #13** — they are dashboard-only and need no deploy. Do #10
+while waiting for the deploy in #2 or the 09:00 phone window; do #13/#14 before #11 if you can,
+because from #11 onward a real client's leads live in the database.
+
+**1.6.4 (SMS forwarding) is deliberately not in the 20** — it costs a MessageBird number + KYC and
+is only required before **client #2**. It is last section of Stage C.
+
+---
+
+## Stage A — Ship the code (the single blocker)
+
+### A1 ✅ Prove the tree is green — DONE 2026-12-09
 
 Server typecheck exit 0 · frontend typecheck exit 0 · suite 339 passed / 8 skipped / 0 failed.
-Note for later: the server typecheck needs a raised Node heap or it dies with an out-of-memory
-crash at ~700 MB; the agent now runs it with `--max-old-space-size=4096`.
+Note: the server typecheck needs a raised Node heap or it dies with an out-of-memory crash at
+~700 MB; the agent runs it with `--max-old-space-size=4096`.
 
 - [x] 0.1 Green typecheck + suite
 
-### 0.2 ✅ Commit the three fixed files — DONE (`9dc4cb7`)
+### A2 ✅ Commit the three fixed files — DONE (`9dc4cb7`)
 
-Gate fix in the re-dial route + two 409 tests + notification-worker mock drift fix, all committed.
-The guide itself was committed separately as `c823d64`.
+Gate fix in the re-dial route + two 409 tests + notification-worker mock drift fix. The guide
+itself was committed separately as `c823d64`.
 
 - [x] 0.2 Three files committed
 
-### 0.3 Push `main` — **YOU** (one action), agent runs the push
+### A3 Push `main` — **YOU** (one action), agent runs the push · task 1
 
-**What you do:** GitHub → Settings → Developer settings → **Personal access tokens → Tokens
-(classic)** → Generate new token. Note it "leadbridge push", expiry 7 days, tick the **`repo`**
-scope, copy the `ghp_...` value. Hand it to the agent in chat.
-A *fine-grained* token will not work — it returns `403 Permission ... denied`.
+**Why first:** nothing in Phase 1 can be verified until Render rebuilds, and Render only builds
+`origin/main`.
 
-**Done when:** `origin/main` matches local `main` (no "ahead" marker) and the token is **revoked**
-in GitHub afterwards. The agent will run a `git config`/credentials check to prove nothing was
-stored on disk.
+**You do:**
+1. GitHub → click your avatar → **Settings**.
+2. Left sidebar, bottom → **Developer settings**.
+3. **Personal access tokens** → **Tokens (classic)** → **Generate new token (classic)**.
+4. Note: `leadbridge push` · Expiration: **7 days** · Scope: tick **`repo`** (the whole checkbox).
+5. **Generate token** → copy the `ghp_...` value → paste it to the agent in chat.
 
-- [ ] 0.3 Pushed (4 commits) and PAT revoked
+A **fine-grained** token will not work — it returns `403 Permission ... denied` on this repo.
 
-### 0.4 Confirm the deploy is live (ME, automatic after 0.3)
+**Agent does:** pushes the 7 commits, confirms `git status -sb` shows no `[ahead]`, confirms
+nothing was written to `git config` or `~/.git-credentials`, tells you to delete the token.
 
-Render auto-deploys `main`; the agent waits for the build and then checks three things:
-public health, admin health with Redis, and that the new re-dial route answers "Lead not found"
-(an old build returns a generic route-not-found instead).
+**Done when:** `origin/main` == local `main`, and you have **revoked** the token on the same
+GitHub page ("Delete" next to `leadbridge push`).
 
-**Done when:** `/health` healthy · admin `/admin/system/health` healthy with Redis healthy ·
-unknown-lead re-dial returns **404 "Lead not found"** · optional smoke script 36/36.
+- [ ] 0.3 Pushed (7 commits) and PAT revoked
+
+### A4 Confirm the deploy is live — ME, automatic after A3 · task 2
+
+Render auto-deploys `main`. The agent waits for **Live**, then runs four probes:
+
+| Probe | Expected |
+|---|---|
+| `GET /health` | `status: healthy` |
+| admin `GET /admin/system/health` | `healthy`, `redis: healthy` |
+| `POST /admin/leads/does-not-exist/re-dial` | **404 `{"error":"Lead not found"}`** — an old build returns a generic route-not-found, so this proves the new code |
+| optional `scripts/admin-smoke.cjs` | 36/36 |
+
+**Done when:** all four match. If Render shows **Build failed**, read the first red line in the
+build log (usually `prisma migrate deploy` or a TS error) and report it — do not retry blindly.
 
 - [ ] 0.4 Deploy verified live
 
 ---
 
-## Phase 1 — G1: one lead end-to-end in production (today; ~10 min + 1 phone call)
+## Stage B — G1: one lead end-to-end in production
 
-The only gate that matters today. Nothing else starts until it is ticked or the failing leg is
-written down.
+The only gate that matters today. Nothing below starts until it is ticked or its failing leg is
+written down with the owner's action.
 
-### 1.1 Queue the re-dial (ME)
+### B1 Queue the re-dial — ME · task 3
 
-Lead `cmx85yalh00047suvjmji1eyt` (`+9892265916` formatted as `+91 98922 65916`), status
-`NO_ANSWER`, account `Gs Techno`. The agent calls the re-dial endpoint and confirms the job sits in
-the `call` queue.
+Lead `cmx85yalh00047suvjmji1eyt` (`+91 98922 65916`), status `NO_ANSWER`, account `Gs Techno`.
+The agent calls `POST /admin/leads/cmx85yalh00047suvjmji1eyt/re-dial` and confirms one delayed
+job in the `call` queue.
 
-**Possible answers and the fix for each:**
+**Answer → fix:**
 
 | Result | Meaning | Action |
 |---|---|---|
-| `queued: true` | job is in the queue | wait for the morning window |
-| 409 "missing: AI agent" | account has no Omnidim agent | Dashboard → Voice → set agent `215996` on `Gs Techno` |
-| 409 "missing: caller ID" | no caller ID | same screen → set caller ID `2860` (`+91 80487 99872`) |
-| 409 "not callable" | lead already moved on | check its status; if booked, G1 may be done |
-| 409 "Max attempts" | attempt budget spent | use a fresh lead instead |
-| 403 PAST_DUE/CANCELLED | sandbox was reverted | flip `Gs Techno` to `TRIAL`, revert in 1.5 |
+| `queued: true` | job is in the queue | wait for the 09:00 window → B2 |
+| 409 `missing: AI agent` | account has no Omnidim agent | Dashboard → Voice → set agent `215996` on `Gs Techno` |
+| 409 `missing: caller ID` | no caller ID | same screen → caller ID `2860` (`+91 80487 99872`) |
+| 409 `not callable` | lead already moved on | check its status; if booked, G1 may already be done |
+| 409 `Max attempts` | attempt budget spent | pick a fresh lead on the same account instead |
+| 403 PAST_DUE / CANCELLED | sandbox was reverted | flip `Gs Techno` to `TRIAL`, revert in B5 |
 | 503 | Redis down | restart Redis on Render, retry once |
 
-**Done when:** the `call` queue shows 1 delayed or waiting job for this lead.
+**Done when:** `/admin/queues/stats` shows 1 delayed or waiting job in `call` for this lead.
 
 - [ ] 1.1 Re-dial queued
 
-### 1.2 Answer the phone (**YOU** — 09:00–09:30 IST)
+### B2 Answer the phone — **YOU** · task 4
 
 The dial comes from **`+91 80487 99872`**.
 
-- Phone charged and in hand from **08:55 to 09:35 IST**.
-- Answer and **talk 60–90 seconds**: name → property → budget → timeline → agree to a site visit.
-- A hang-up gives no transcript and no booking, so G1 cannot pass.
-- Note the exact time answered.
+1. Phone charged and in hand from **08:55 IST**.
+2. Answer between **09:00 and 09:30 IST** and talk **60–90 seconds**.
+3. Say, in this order: your name → which property → what budget → how soon → **agree to a site
+   visit** ("Saturday 11am works").
+4. Note the exact time you answered.
+
+A hang-up gives no transcript and no booking, so G1 cannot pass. Do not talk over the agent and
+do not hang up first — let it close the call.
 
 **Done when:** you actually spoke and agreed to a visit.
 
 - [ ] 1.2 Call answered, visit agreed
 
-### 1.3 Verify the whole path (ME)
+### B3 Verify the whole path — ME · task 5
 
-The agent reads calls, the lead and queue stats (API or admin UI).
-
-**Done when all are true for this lead:** new call row `COMPLETED` with `durationSec > 0` and a
-non-empty transcript · lead moved off `NO_ANSWER` with `bookingId` set · credit /
-`callsThisMonth` decremented · `call` queue `completed` incremented and `failed: 0`.
+**Done when all four are true for this lead:**
+- new call row `COMPLETED`, `durationSec > 0`, non-empty transcript in `/admin/calls`;
+- lead off `NO_ANSWER`, `bookingId` set;
+- credit / `callsThisMonth` decremented;
+- `call` queue `completed` incremented, `failed: 0`.
 
 - [ ] Call completed with transcript
 - [ ] Lead booked/qualified with `bookingId`
 - [ ] Credit decrement visible
 - [ ] Queue completed, zero failed
 
-### 1.4 If it fails — decision tree (ME, stop after 45 min)
+### B4 If it fails — decision tree (ME, stop after 45 min) · after B3
 
-1. **No-answer with no dispatch:** this is the 3rd attempt on the number and all 11 historical calls
-   on the account are `NO_ANSWER`. Check the Omnidim dashboard (agent `215996`, caller ID `2860`),
-   and whether the destination number is DND/blocked. Do not change our code for a provider-side
-   no-answer.
-2. **`FAILED` with an error:** read `latestError` on the queue stats and the Render call-worker logs;
+1. **No-answer, no dispatch:** this is the 3rd attempt and all 11 historical calls are `NO_ANSWER`.
+   Check Omnidim dashboard (agent `215996`, caller ID `2860`) and whether the destination is
+   DND/blocked. Provider-side no-answer is not a code bug.
+2. **`FAILED` with an error:** read `latestError` in `/admin/queues/stats` + Render call-worker logs;
    fix only that cause, retry the next window.
-3. **Stuck in `CALLING`:** worker did not run or the webhook never returned — check the
+3. **Stuck in `CALLING`:** worker never ran or the webhook never returned — check the
    `webhook-retry` queue and the Omnidim webhook URL.
-4. **Anything >45 min:** write it in a dated entry with whose action unblocks it, and move to G2 prep.
+4. **Anything >45 min:** write it in a dated entry with whose action unblocks it, then move to C1.
 
-### 1.5 Close out G1 (ME)
+### B5 Close out G1 — ME · task 6
 
 - [ ] `Gs Techno` reverted to `PAST_DUE` + its pre-test `trialEndsAt`
-- [ ] Dated entry added: call id, transcript length, booking result, credit value
+- [ ] Dated entry: call id, transcript length, booking result, credit value
 - [ ] **G1** ticked in the gate table
 
 ---
 
-## Phase 1.6 — A stranger can actually onboard (Day 2, ME+YOU, ~2 h)
+## Stage C — A stranger can actually onboard (Day 2, ~2 h)
 
-**Why this exists:** G1 only proves *the sandbox* works. Your stated v1 bar is "I can onboard one client
-and take their money" — so a person who has never met you must be able to sign up, connect a lead
-source, receive a lead, and get called, with no database edit from us. Today that path is unproven:
-`/setup` has never been run in production, both ingestion channels report `unconfigured`, and the
-platform voice balance is `minutesPurchased: 0`.
+**Why this exists:** G1 only proves *the sandbox* works. Your v1 bar is "I can onboard one client
+and take their money" — so someone who has never met you must sign up, connect a lead source,
+receive a lead and get called, with **zero database edits from us**.
 
-### 1.6.1 Prove self-serve `/setup` on a throwaway account (ME, ~30 min)
+### C1 `/setup` on a throwaway account — ME · task 7
 
-The agent signs up a fresh address at `https://leadbridge-seven.vercel.app`, runs `/setup` to the end
-(agent creation → number choice → `phoneSetupStatus: LIVE`), then checks the new client row.
+**Needs A4** (the old build has no fixed wizard).
 
-**Possible answers and the fix for each:**
+Agent opens `https://leadbridge-seven.vercel.app` in a private window and goes end to end:
+create account with a fresh address → verify email → onboarding wizard → business details →
+create voice agent (name, language, script) → choose a number → wait for `phoneSetupStatus: LIVE`.
 
 | Result | Meaning | Action |
 |---|---|---|
-| Setup reaches `LIVE` | self-serve works | continue to 1.6.2 |
-| Agent create fails / empty id | OmniDimension call failed | read Render log line, fix that error only |
-| Number list empty | no DIDs left on the account | fund/buy a number (YOU) before onboarding anyone |
-| `phoneSetupStatus` stuck | provider webhook never returned | check `/webhooks/omnidimension` in the retry queue |
-| Setup succeeds but no agent on the row | write happened in a different step | fix the missing persist, retest |
+| Reaches `LIVE` | self-serve works | go to C2 |
+| Agent create fails / empty id | OmniDimension call failed | read the Render log line, fix that error only |
+| Number list empty | no DIDs left on the account | buy/fund a number (YOU) before onboarding anyone |
+| `phoneSetupStatus` stuck | provider webhook never returned | check `/webhooks/omnidimension` in `webhook-retry` |
+| Setup done but no agent on the row | persist missing in a step | fix that write, retest |
 
-**Done when:** the throwaway client row has an OmniDimension agent id **and** a caller ID, its
-`phoneSetupStatus` is `LIVE`, and its dashboard loads without a 500.
+**Done when:** the throwaway client row has an agent id **and** a caller ID, `phoneSetupStatus` is
+`LIVE`, and its dashboard loads without a 500.
 
 - [ ] 1.6.1 `/setup` completes on a fresh account
 
-### 1.6.2 One ingestion channel live, end to end (EMAIL first — ME+YOU, ~45 min)
+### C2 Email forwarding end-to-end — ME+YOU · task 8
 
-Brokers forward portal enquiry mail; that is the cheapest channel and needs no number purchase. The
-per-broker address (`leads+<inboundToken>@…`) is already implemented and unit-tested
-(`utils/inbound-address.ts`, `services/email-ingestion.service.ts`), but it has **never carried a
-real email in production**.
+Brokers forward portal enquiry mail; cheapest channel, no number purchase. The per-broker address
+(`leads+<inboundToken>@…`) is implemented and unit-tested (`utils/inbound-address.ts`,
+`services/email-ingestion.service.ts`) but has **never carried a real email**.
 
-**YOU:** in the mail account, create an app password / inbound-parse route for the forwarding mailbox
-and paste the value to the agent.
-**ME:** set `IMAP_*` (or `EMAIL_WEBHOOK_SECRET` + provider route), restart, then forward a real portal
-enquiry to the throwaway client's `leads+…` address and confirm the lead is attributed to *that*
-client, not to whoever sent it.
+**You:** in the mail account, turn on 2-step verification → create an **app password** (16 chars) →
+send it to the agent. (Alternative: create an inbound-parse route at the mail provider and paste
+the webhook secret.)
+**Agent:** set `IMAP_*` (or `EMAIL_WEBHOOK_SECRET` + provider route) on Render → redeploy → check
+`/webhooks/email/status` → forward a **real** portal enquiry to the throwaway client's `leads+…`
+address → confirm the lead is attributed to **that** client, not the sender.
 
-**Done when:** a real forwarded email creates a lead on the correct client · re-sending the same
-email does not create a second one (dedupe) · `/webhooks/email/status` reports `configured: true` and
-`secured: true`.
+**Done when:**
+- one real forwarded email creates a lead on the correct client;
+- re-sending the same email does **not** create a second lead (dedupe);
+- `/webhooks/email/status` reports `configured: true` and `secured: true`.
 
 - [ ] Forwarding mailbox wired
 - [ ] One real email → correct client's lead
 - [ ] Duplicate resend deduped
 
-### 1.6.3 Fund the voice balance (**YOU**, money — ~5 min)
+### C3 Fund the voice balance — **YOU** (money) + ME · task 9
 
-`platform_credits.minutesPurchased` is **0**, so a brand-new client's dial has no funded provider
-minutes and the call leg fails no matter how correct our code is. Top up OmniDimension (or attach a
-billing method) so there is headroom for at least one client's first week.
+`platform_credits.minutesPurchased` is **0**, so a new client's dial has no funded provider
+minutes and will fail however correct our code is.
 
-**Done when:** a funded balance is visible and the agent can show it from the provider; then a test
-dial from the throwaway account actually reaches a phone.
+**You:** OmniDimension dashboard → Billing → add funds / attach a card, enough for a client's
+first week (≈300–500 minutes).
+**ME:** confirm the balance from the provider, then place one test dial from the throwaway account
+to your phone.
+
+**Done when:** funded balance visible **and** that test dial actually reaches your phone.
 
 - [ ] Voice minutes funded and proven with one test dial
 
-### 1.6.4 SMS forwarding — the channel brokers actually receive (Day 4, before client #2)
+### C4 SMS forwarding — the channel brokers actually receive · before client #2
 
-SMS portal alerts are the common case, but this one costs a MessageBird number and KYC, so it is
-**not** required for client #1 if their leads arrive by email. Do it before the second client.
+SMS portal alerts are the common case but cost a MessageBird number + KYC, so **not required for
+client #1** if their leads arrive by email.
 
-**YOU:** buy + verify a MessageBird number.
-**ME:** set `FORWARDING_SMS_NUMBER`, point the callback at
-`/api/v1/webhooks/sms/incoming-messagebird`, send a test SMS, confirm a lead appears and a resend
-dedupes.
+**You:** buy + verify a MessageBird number.
+**ME:** set `FORWARDING_SMS_NUMBER` → point the callback at
+`/api/v1/webhooks/sms/incoming-messagebird` → send a test SMS → confirm lead appears → resend →
+confirm dedupe.
 
 - [ ] 1.6.4 SMS forwarding live and deduped
 
-**Phase 1.6 exit test:** a person you have never spoken to signs up, runs `/setup`, forwards one real
-enquiry, and gets a call — with zero database edits from us.
+**Stage C exit test:** a person you have never spoken to signs up, runs `/setup`, forwards one real
+enquiry and gets a call — with zero database edits from us.
 
 ---
 
-## Phase 2 — G2: one real paying customer (Day 2–3)
+## Stage D — G2: one real paying customer
 
-### 2.1 Prep (ME + YOU)
+### D1 Payments prep — *parallel*, YOU + ME · task 10
 
-Agent: confirms the plan IDs match the live Razorpay account — Starter `plan_TzZx6AnyZg1COc`
-₹17,699 · Growth `plan_TzZx6i9gxjn14t` ₹41,299 · Pro `plan_TzZx7HGbGReXSR` ₹70,799 (GST incl.) —
-and runs the webhook signature test.
+Can be done in any waiting window; nothing depends on the deploy.
 
-You: add the Razorpay webhook in the dashboard — URL
-`https://leadbridge-zy4o.onrender.com/api/v1/webhooks/razorpay`, secret also set in Render, all
-seven events: `subscription.charged`, `subscription.cancelled`, `subscription.pending`,
-`subscription.halted`, `subscription.completed`, `payment.failed`, `invoice.paid`.
+**Agent:** confirms the live plan IDs/amounts — Starter `plan_TzZx6AnyZg1COc` ₹17,699 · Growth
+`plan_TzZx6i9gxjn14t` ₹41,299 · Pro `plan_TzZx7HGbGReXSR` ₹70,799 (GST incl.) — and runs the
+webhook signature test.
 
-You: pick the tier. **Growth** is simplest — it charges immediately, Starter defers 30 days.
-Remember the **₹15,000 recurring cap** on card/UPI AutoPay: the charge must be **eMandate or
-NetBanking**.
+**You (Razorpay dashboard):**
+1. Settings → **Webhooks** → **Add New Webhook**.
+2. URL `https://leadbridge-zy4o.onrender.com/api/v1/webhooks/razorpay`.
+3. Secret: the value of `RAZORPAY_WEBHOOK_SECRET` (already set on Render — ask the agent for it).
+4. Tick exactly seven events: `subscription.charged`, `subscription.cancelled`,
+   `subscription.pending`, `subscription.halted`, `subscription.completed`, `payment.failed`,
+   `invoice.paid`.
+5. Save, then **Test webhook** → expect 200.
 
-**Done when:** good-signature test returns 200, bad-signature returns 401, and the tier is chosen.
+**You (decision):** pick **Growth**. It charges immediately; Starter defers 30 days and produces no
+PAID invoice on day 0.
+⚠️ **₹15,000 recurring cap** on card/UPI AutoPay — the charge must be **eMandate or NetBanking**,
+not UPI AutoPay.
+
+**Done when:** good signature → 200, bad signature → 401, tier chosen.
 
 - [ ] Plan IDs confirmed
-- [ ] Webhook created with 7 events, 200/401 proof
+- [ ] Webhook created, 7 events, 200/401 proof
 - [ ] Tier chosen (Growth)
 
-### 2.2 Take the payment (**YOU**, with the real customer)
+### D2 A real customer pays — **YOU**, with them · task 11
 
-Fresh incognito window → `https://leadbridge-seven.vercel.app` → sign up with their real email and
-phone → Billing → Upgrade → Growth → pay by eMandate/NetBanking. Build nothing while the sheet is
-open. If it fails, the Render log line "Razorpay subscription failed" holds the literal reason.
+1. Fresh **incognito** window → `https://leadbridge-seven.vercel.app`.
+2. Customer signs up with **their** real email and phone (not yours, not a fixture).
+3. Billing → **Upgrade** → **Growth** → pay by **eMandate/NetBanking**.
+4. Build nothing while that sheet is open.
+
+If it fails, the Render log line `Razorpay subscription failed` holds the literal reason — paste it.
+
+**Done when:** Razorpay shows the payment captured.
 
 - [ ] Payment completed by a real customer
 
-### 2.3 Verify the money loop (ME)
+### D3 Verify the money loop — ME, closes G2 · task 12
 
-**Done when:** webhook delivery 200 in Razorpay and Render logs with no retry storm · client row
-`ACTIVE` with a real `razorpaySubId` and one `Payment` row · invoice shows GSTIN + GS TECHNO and the
+**Done when:** webhook 200 in Razorpay *and* Render logs with no retry storm · client row `ACTIVE`
+with a real `razorpaySubId` and one `Payment` row · invoice PDF shows GSTIN + GS TECHNO and the
 GST-inclusive amount · money-loop verifier green · admin MRR off ₹0 · **G2** ticked.
 
 - [ ] Money loop verified and G2 ticked
 
 ---
 
-## Phase 2.5 — Safety net before real client data (ME+YOU, ~1.5 h)
+## Stage E — Safety net (do before Stage F if at all possible)
 
-You can take a payment without this. You cannot afford to hold a paying client's leads without it:
-today a bad deploy or a dropped table has no recovery path, and a 500 storm is invisible until a
-customer complains.
+You can take a payment without this. You cannot hold a paying client's leads without it.
 
-### 2.5.1 Error alerting (ME; YOU paste one key)
+### E1 Error alerting — ME, YOU paste one key · task 13
 
-`SENTRY_DSN` is optional and unset, so nothing pages anyone. **YOU:** create the project / copy the
-DSN. **ME:** set it on Render, wire the release tag, and trigger one deliberate test error.
+`SENTRY_DSN` is unset, so nothing pages anyone.
+**You:** create the Sentry project (or copy an existing DSN) → paste it to the agent.
+**ME:** set it on Render, wire the release tag, trigger one deliberate test error.
 
-**Done when:** a forced test error appears in the dashboard with the current release, and an alert
-rule is enabled for 5xx / worker failures.
+**Done when:** the forced error appears in Sentry with the current release, and an alert rule is on
+for 5xx / worker failures.
 
 - [ ] 2.5.1 Test error visible + alert on
 
-### 2.5.2 Database backups **and one restore** (ME+YOU)
+### E2 Backup **and one restore** — ME+YOU · task 14
 
-`docs/DB-BACKUP-SETUP.md` is documentation only — no job in `server/src` ever runs `pg_dump`, and
-Supabase backups are plan-dependent. **YOU:** confirm the plan's backup/PITR setting. **ME:** add the
-scheduled `pg_dump` job (retained off-platform), then **restore** the newest dump into a scratch
-database.
+`docs/DB-BACKUP-SETUP.md` is documentation only — no job in `server/src` runs `pg_dump`, and
+Supabase backups are plan-dependent.
+**You:** confirm the Supabase plan's backup/PITR setting (screenshot to the agent).
+**ME:** add the scheduled `pg_dump` job retained off-platform, then **restore** the newest dump into
+a scratch database.
 
-**Done when:** a dump file exists from a confirmed run **and** a restore into a scratch DB succeeds
-with matching row counts for `Client`, `Lead` and `Call`. A backup you have never restored is not a
-backup.
+**Done when:** a dump exists from a confirmed scheduled run **and** the restore into a scratch DB
+succeeds with matching row counts for `Client`, `Lead`, `Call`. A backup you never restored is not
+a backup.
 
 - [ ] Dump job runs on schedule
 - [ ] Restore into scratch DB matches row counts
 
 ---
 
-## Phase 3 — G3: three brokers on trial (Day 4–5)
+## Stage F — G3: three brokers on trial (Day 4–5)
 
-- [ ] **YOU:** pull 20 names from `outreach/demo-hitlist.md` + `docs/LEAD-TARGET-FILE.md`
-- [ ] **YOU:** 5 touches a day for 4 days (call / WhatsApp / DM) — target 3 trial signups
-- [ ] Each trial is a G1 run: agent watches ingest → dial → transcript and fixes only what blocks it
+### F1 Build the target list — **YOU** · task 15
+
+- [ ] 20 names from `outreach/demo-hitlist.md` + `docs/LEAD-TARGET-FILE.md`, with phone + WhatsApp
+
+### F2 Outreach — **YOU** · task 16
+
+- [ ] 5 touches a day for 4 days (call / WhatsApp / DM) — target **3 trial signups**
+
+### F3 Run every trial as a G1 — ME · task 17
+
+- [ ] Watch each trial: ingest → dial → transcript; fix only what blocks it, in ≤45 min
 - [ ] Ask the first broker whose call connects for a one-line testimonial
 - [ ] **G3** ticked at 3 real (non-fixture) accounts + ≥1 testimonial
 
 ---
 
-## Phase 4 — G4: hygiene (Day 6)
+## Stage G — G4: hygiene (Day 6)
 
-### 4.1 Rotate credentials (**YOU only**)
+### G1 Rotate credentials — **YOU**, agent verifies · task 18
 
 - [ ] Admin password for `support@converza.tech` (via forgot-password)
-- [ ] Supabase DB password → update `DATABASE_URL` on Render **and** local `server/.env`; agent
-      re-checks health afterwards
-- [ ] `EMAIL_WEBHOOK_SECRET` → update Render **and** the email provider; agent re-tests the 401
-- [ ] The push PAT revoked; agent confirms nothing is stored in git config or `~/.git-credentials`
+- [ ] Supabase DB password → update `DATABASE_URL` on Render **and** `server/.env`; agent rechecks health
+- [ ] `EMAIL_WEBHOOK_SECRET` → update Render **and** the mail provider; agent re-tests the 401
+- [ ] Push PAT from A3 revoked — agent confirms nothing in `git config` / `~/.git-credentials`
 
-### 4.2 Visual pass (YOU + ME, 30 min)
+### G2 Visual pass — YOU + ME, 30 min · task 19
 
 - [ ] Desktop as a customer: login → dashboard → leads → billing → settings
 - [ ] 390px: same pages, no horizontal scroll, billing reachable in ≤2 taps, buttons not cut
@@ -335,10 +408,10 @@ backup.
 
 ---
 
-## Phase 5 — Declare v1 (Day 7, ME)
+## Stage H — Declare v1 — ME · task 20
 
 - [ ] All four gates ticked with evidence in this file
-- [ ] Phase 1.6 exit test passed (stranger onboards alone) and 2.5 ticked
+- [ ] Stage C exit test passed and Stage E ticked
 - [ ] Tag `v1.0` pushed
 - [ ] Deferred list moved to `docs/BACKLOG.md`
 - [ ] This file switches from daily to weekly entries
@@ -357,30 +430,35 @@ database edits.**
 | G2 | One paying customer | `ACTIVE` external account + real `Payment` + GSTIN invoice + MRR > 0 |
 | G3 | 3 trials from outreach | 3 real signups + ≥1 testimonial |
 | G4 | Hygiene | 4 credentials rotated + 30-min visual pass recorded |
-| **1.6** | **A stranger can onboard** | `/setup` to `LIVE` on a throwaway account + one real forwarded email → correct client's lead + funded dial |
-| **2.5** | **Safety net** | Test error visible in alerting + one dump **restored** into a scratch DB |
+| **C** | **A stranger can onboard** | `/setup` to `LIVE` on a throwaway account + one real forwarded email → correct client's lead + funded dial |
+| **E** | **Safety net** | Test error visible in alerting + one dump **restored** into a scratch DB |
 
-The four gates are the demo path. **1.6 and 2.5 are what make the one-line bar literally true** —
-without them you can only onboard someone while the agent is sitting in the database with you.
+The four gates are the demo path. **Stage C and Stage E are what make the one-line bar literally
+true** — without them you can only onboard someone while the agent is sitting in the database with
+you.
 
 ## What only you can do (agent cannot)
 
-1. Answer the re-dialed call (G1).
-2. Create the classic PAT and revoke it (0.3).
-3. Sit at the checkout with a real paying customer (G2).
-4. Make outreach calls/DMs (G3).
-5. Rotate credentials and press dashboard buttons (G4, Razorpay webhook).
-6. Paste the mail account's app password / inbound-parse value (1.6.2).
-7. Top up the OmniDimension voice balance (1.6.3) — money only you can move.
-8. Buy the MessageBird number before client #2 (1.6.4).
-9. Create the Sentry project and confirm the Supabase backup setting (2.5).
+In the order you will be asked for them:
+
+1. Create the classic PAT and revoke it after the push (A3, task 1).
+2. Answer the re-dialed call, 08:55–09:35 IST (B2, task 4).
+3. Paste the mail account's app password / inbound-parse value (C2, task 8).
+4. Top up the OmniDimension voice balance (C3, task 9) — money only you can move.
+5. Buy the MessageBird number before client #2 (C4).
+6. Press dashboard buttons: Razorpay webhook + choose the tier (D1, task 10).
+7. Sit at the checkout with a real paying customer (D2, task 11).
+8. Create the Sentry project (E1, task 13) and confirm the Supabase backup setting (E2, task 14).
+9. Make outreach calls/DMs (F2, task 16).
+10. Rotate credentials and eyeball the browser pass (G, tasks 18–19).
 
 ## What the agent does alone
 
 Every terminal action: typechecks, tests, fixes · commits · the push itself · deploy verification ·
 re-dial API calls · queue/call/credit reads · dated entries · money-loop verifier · the `v1.0` tag ·
-running `/setup` on a throwaway account (1.6.1) · wiring the forwarding mailbox and proving
-lead attribution + dedupe (1.6.2) · the scheduled `pg_dump` job and the restore rehearsal (2.5.2).
+running `/setup` on a throwaway account (C1) · wiring the forwarding mailbox and proving lead
+attribution + dedupe (C2) · the scheduled `pg_dump` job and the restore rehearsal (E2) · watching
+every trial as a G1 run (F3).
 
 ## Deferred — do not touch until G2 is green
 
@@ -397,9 +475,10 @@ docs, a 316-test suite, nine deployed defect fixes — and **zero completed call
 customers**. Every session has found a real bug, fixed it, written a log entry, and shipped
 nothing anyone paid for. That loop is the thing to kill, not another feature.
 
-**v1 "final product" is done when all four gates are true *and* Phase 1.6 + 2.5 are ticked** — that
+**v1 "final product" is done when all four gates are true *and* Stage C + Stage E are ticked** — that
 is the difference between "the demo works" and "I can onboard a client I've never met and take their
-money". Nothing else counts.
+money". Nothing else counts. **The full ordered list is the master table at the top of this file
+(20 tasks); work it downwards.**
 
 | # | Gate | Who | Done when |
 |---|---|---|---|
@@ -409,32 +488,34 @@ money". Nothing else counts.
 | **G4** | Hygiene | you in dashboards, me in code | creds rotated, fixtures gone (done 2026-12-06), visual pass |
 
 **Freeze rule until G1 passes:** no new feature, no rebrand, no mobile sweep, no infra rename,
-no new markdown file, no admin console work. If a bug blocks G1–G3 or Phase 1.6, fix it in ≤45
-minutes and ship it the same day; otherwise it goes on the deferred list at the bottom of this file.
+no new markdown file, no admin console work. If a bug blocks G1–G3, Stage C or Stage E, fix it in
+≤45 minutes and ship it the same day; otherwise it goes on the deferred list at the bottom of this
+file.
 
 ### The 7-day sequence
 
-- **Day 1 (today) — G1 attempt #2.** The re-dial endpoint now exists
-  (`POST /admin/leads/:id/re-dial`, commit `74fa053`, 10 tests) so a failed dial is no longer a
-dead end. Push → deploy → re-dial lead `cmx85yalh00047suvjmji1eyt` to a number you will answer
-→ answer the call → read `/admin/calls` for the transcript and the lead's credit decrement.
-  *Fallback if the dial still fails:* the 11 historical calls on this account are all NO_ANSWER,
+- **Day 1 (today) — Stage A + Stage B.** Push the 6 commits (A3) → wait for Live (A4) → re-dial lead
+  `cmx85yalh00047suvjmji1eyt` (B1) → answer at 09:00–09:30 IST (B2) → read the transcript, booking
+  and credit decrement (B3) → revert `Gs Techno` (B5). **Start the Razorpay webhook (D1) and the
+  Sentry project (E1) while the build runs** — both are dashboard-only.
+  *Fallback if the dial still fails:* all 11 historical calls on this account are NO_ANSWER,
   which points at the agent/caller-ID leg, not scheduling — check Omnidim's own dashboard for the
   dispatch id before touching our code again.
-- **Day 2 — G2 prep.** Revert `Gs Techno` to `PAST_DUE` + original `trialEndsAt`; confirm the
-  three live Razorpay plan IDs+amounts; create the dashboard webhook (7 events). One ₹5 UPI mandate
-  run from a phone. Then **Phase 1.6.1–1.6.3** — prove `/setup` on a throwaway account, wire email
-  forwarding, fund the voice balance — so the customer you sign has a working product behind them.
-- **Day 3 — G2.** Sit with a real broker (or a friend's business) and take one real payment.
-  Do not build anything until the invoice PDF shows GSTIN + GS TECHNO.
-- **Day 4–5 — G3.** 20 outreach touches from `outreach/demo-hitlist.md` + `docs/LEAD-TARGET-FILE.md`.
-  Target: 3 trials. Each trial is a G1 run — watch it, don't code it.
-- **Day 5.5 — safety net (Phase 2.5).** Sentry alert firing on a deliberate test error; one
+- **Day 2 — Stage C.** `/setup` to `LIVE` on a throwaway account (C1) → wire email forwarding and
+  prove attribution + dedupe (C2) → fund the voice balance and hear one test dial ring (C3). The
+  customer you sign tomorrow must have a working product behind them, not a demo.
+- **Day 3 — Stage D (G2).** Tier + webhook proof (D1) → sit with a real broker (or a friend's
+  business) and take one real **Growth** payment by eMandate/NetBanking (D2) → verify the money
+  loop (D3). Do not build anything until the invoice PDF shows GSTIN + GS TECHNO.
+- **Day 4–5 — Stage F (G3).** 20 outreach touches (F1 → F2); target 3 trials, each one watched as a
+  G1 run (F3). Do the safety net (Stage E) on Day 5 if it slipped from Day 1.
+- **Day 5.5 — Stage E, if not already done.** Sentry alert firing on a deliberate test error; one
   `pg_dump` restored into a scratch DB with matching row counts. Do this before a paying client's
   leads live in the database.
-- **Day 6 — G4.** Rotate admin password / Supabase password / `EMAIL_WEBHOOK_SECRET` / GitHub PAT;
-  30-minute browser pass over login → dashboard → leads → billing at desktop + 390px.
-- **Day 7 — declare it.** Tag `v1.0`, move the deferred list to `docs/BACKLOG.md`, stop logging.
+- **Day 6 — Stage G (G4).** Rotate admin password / Supabase password / `EMAIL_WEBHOOK_SECRET` /
+  GitHub PAT; 30-minute browser pass over login → dashboard → leads → billing at desktop + 390px.
+- **Day 7 — Stage H.** Tag `v1.0`, move the deferred list to `docs/BACKLOG.md`, stop logging. Then
+  C4 (SMS forwarding) before client #2.
 
 **Deferred until after G2 (do not touch before):** WhatsApp business-number verification (Meta
 side, blocks notifications but *not* calls), rebrand to Converza everywhere, `render.yaml` service
