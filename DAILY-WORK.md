@@ -127,7 +127,7 @@ Render auto-deploys `main`. The agent waits for **Live**, then runs four probes:
 **Done when:** all four match. If Render shows **Build failed**, read the first red line in the
 build log (usually `prisma migrate deploy` or a TS error) and report it — do not retry blindly.
 
-- [ ] 0.4 Deploy verified live
+- [x] 0.4 Deploy verified live (2026-12-11)
 
 ---
 
@@ -156,7 +156,7 @@ job in the `call` queue.
 
 **Done when:** `/admin/queues/stats` shows 1 delayed or waiting job in `call` for this lead.
 
-- [ ] 1.1 Re-dial queued
+- [x] 1.1 Re-dial queued (2026-12-11, fires 09:00 IST)
 
 ### B2 Answer the phone — **YOU** · task 4
 
@@ -1623,3 +1623,40 @@ rebrand, mobile sweep, infra renames, WhatsApp verification — is deferred to t
 
 **Next action:** push and deploy, then re-dial lead `cmx85yalh00047suvjmji1eyt` to a number that
 will be answered and watch `/admin/calls` + the lead's credit decrement.
+
+## 2026-12-11 ~06:55 IST — Stage A deployed and verified; re-dial queued for 09:00
+
+**Push (A3).** `2d39053..ba2bc49` — all 7 commits on `origin/main`. Classic PAT used once in the
+push URL, never written to disk: `git config --local` has no `credential`/`url.*` entries, no global
+`credential.helper`, no `~/.git-credentials`. `git status -sb` shows no `[ahead]`.
+**Still open:** the token at GitHub → Developer settings must be deleted ("Delete" next to
+`leadbridge push`). 0.3 stays unticked until that is confirmed.
+
+**Deploy (A4) — all four probes matched.** `GET /health` → `healthy` (db/redis/queues healthy,
+whatsapp/voice/sms configured). admin `GET /admin/system/health` → `healthy`, postgres + redis
+`healthy`. `POST /admin/leads/does-not-exist/re-dial` → **404 `{"error":"Lead not found"}`** (it was
+the generic Fastify route-not-found before the build; the 401-then-404 flip is what proves the new
+code). `scripts/admin-smoke.cjs` → **36 passed, 0 failed**.
+
+**Re-dial (B1) — queued.** First attempt returned the documented `403 Client account is PAST_DUE`,
+not the TRIAL state the plan assumed: Gs Techno's `trialEndsAt` (2026-12-06) had passed, so the
+account had already been demoted. Flipped to `planStatus: TRIAL` via `PATCH
+/admin/clients/:id/status` (that route writes `planStatus` only — safe and reversible). Re-dial then
+returned `queued: true`, `via: redis`, job `call:cmx85yalh00047suvjmji1eyt:QUALIFICATION:3`,
+attempt 3. `/admin/queues/stats` → `call`: **delayed 1, failed 0**. Credits are not the blocker for
+this account: `totalAvailable` 997 calls, `usedThisMonth` 0, Growth 500/mo + 497 rollover.
+
+**A trap found before it cost the phone window.** The re-dial route only gated on `planStatus` at
+enqueue time, but `cron/trial-expiry.ts` runs **daily at 08:00** and sets `planStatus: PAST_DUE` on
+any `TRIAL` client whose `trialEndsAt` is in the past — and `call.worker.ts` blocks anything that
+is not TRIAL/ACTIVE. With the stale `trialEndsAt`, the 08:00 cron would have reverted the account an
+hour before the 09:00 dial and the call would have failed as "account not active", with the phone
+already in hand. Neutralised by extending `trialEndsAt` to `2026-12-12T23:59:59Z` while keeping
+`planStatus: TRIAL`.
+
+**B5 revert snapshot (pre-test values, restore exactly these):**
+- `cmszxtsl40002nzwckak3fk7i` (Gs Techno): `planStatus = PAST_DUE`, `trialEndsAt =
+  2026-12-06T23:01:45.070Z`
+
+**Next action:** B2 — be holding `+91 98922 65916` from 08:55 IST; the dial comes from
+`+91 80487 99872` and fires at 09:00. Then B3 reads the call row, transcript and credit decrement.
