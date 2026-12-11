@@ -1660,3 +1660,12 @@ already in hand. Neutralised by extending `trialEndsAt` to `2026-12-12T23:59:59Z
 
 **Next action:** B2 — be holding `+91 98922 65916` from 08:55 IST; the dial comes from
 `+91 80487 99872` and fires at 09:00. Then B3 reads the call row, transcript and credit decrement.
+
+**D1 agent half done (parallel, 2026-12-11).** Plan IDs re-confirmed against
+`server/razorpay.plan-map.json`: Starter `plan_TzZx6AnyZg1COc` · Growth `plan_TzZx6i9gxjn14t` · Pro
+`plan_TzZx7HGbGReXSR` (monthly; annual IDs also present). Signed-webhook test against the live API:
+good signature → **HTTP 200 `{"status":"received"}`** (1517 ms), deliberately wrong signature →
+**HTTP 401 `{"error":"Invalid signature"}`**. The 200 proves Render's `RAZORPAY_WEBHOOK_SECRET` is
+byte-identical to the 48-char value in `server/.env` (prefix `8e99…`), so that is the value to paste
+into the Razorpay dashboard webhook. Remaining D1 items are yours: create the webhook with the seven
+events, and pick GROWTH (Starter defers 30 days and produces no PAID invoice on day 0).
