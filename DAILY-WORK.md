@@ -26,10 +26,10 @@ action unblocks it in the dated log at the bottom — never skip ahead and never
 |---|---|
 | Branch | `main`, **7 commits unpushed** (`74fa053` re-dial · `59da187` cut line · `9dc4cb7` gate fix · `c823d64` guide · `be04f06` command-free rewrite · `d71e7bc` phases 1.6 + 2.5 · this ordered plan (latest commit)) · working tree clean apart from untracked `scratch-cjs/` |
 | Code health | ✅ **Verified:** server `tsc` clean, frontend `tsc` clean, suite **339 passed / 8 skipped / 0 failed** |
-| Production | `https://leadbridge-zy4o.onrender.com` — running the **old** build; none of these 6 commits are deployed |
+| Production | `https://leadbridge-zy4o.onrender.com` — **new build live 2026-12-11** (all four A4 probes matched, 36/36 admin smoke) |
 | Customers | 12 client rows, 11 `CANCELLED` fixtures + `Gs Techno` (`TRIAL`, the only account with an AI agent `215996` + caller ID `2860` = `+91 80487 99872`) |
 | MRR | **₹0** |
-| Calls completed end-to-end | **0** — every prior dial ended `NO_ANSWER` / `FAILED` |
+| Calls completed end-to-end | **2 via `/voice/test-call`** (2026-12-06 `duration 155s`, 2026-12-07 `duration 176s` — transcripts non-empty, one lead booked); **0 via lead ingest → dial**, which is what G1 needs |
 | v1 gates passed | **0 of 4** (plus 1.6 and 2.5, both untested in production) |
 | Ready to onboard a stranger? | **No** — `/setup` never run in production, email + SMS ingestion `unconfigured`, voice balance `minutesPurchased: 0` |
 
@@ -1669,3 +1669,52 @@ good signature → **HTTP 200 `{"status":"received"}`** (1517 ms), deliberately 
 byte-identical to the 48-char value in `server/.env` (prefix `8e99…`), so that is the value to paste
 into the Razorpay dashboard webhook. Remaining D1 items are yours: create the webhook with the seven
 events, and pick GROWTH (Starter defers 30 days and produces no PAID invoice on day 0).
+
+## 2026-12-11 ~07:30 IST — Pre-dial pre-flight: B2 is armed, and the dial path is proven twice
+
+Run 100 minutes before the 09:00 window, read-only, with `scratch-cjs/preflight-b2.cjs`
+(output `scratch-cjs/preflight-b2-out.txt`).
+
+**Pre-flight state — everything the 09:00 dial needs is in place:**
+
+| Check | Value |
+|---|---|
+| `call` queue | `delayed: 1`, `active: 0`, `failed: 0`, `completed: 5` — the re-dial job is still parked |
+| Gs Techno | `planStatus: TRIAL`, `trialEndsAt: 2026-12-12T23:59:59Z`, agent `215996`, caller ID `2860` `+918048799872`, `callsThisMonth: 0` |
+| Credits | `callsUsed 0 / totalAvailable 997` (`rolloverCalls 497`) — not the blocker |
+| Lead | `NO_ANSWER`, `callAttempts 2/3`, `bookingId: null`, two call rows (`NO_ANSWER`, `FAILED`) |
+
+**⚠️ This is the last attempt.** `callAttempts` is already **2 of `maxAttempts` 3**, so the queued
+job is the final one. A no-answer or failure here burns the lead: G1 then needs a fresh lead on a
+number that has not been dialled in the last 30 days (`lead-ingestion.service.ts` dedupes by phone
+for 30 days) — or a `maxAttempts` bump on this one.
+
+**⚠️ Wake the API before 09:00.** The BullMQ worker runs in-process on Render, so a spun-down
+service delivers no delayed job. Open the site (or hit `/health`) at **08:55 IST** and keep it warm
+through the window; a job promoted by a cold start lands late and may miss 09:00–09:30.
+
+**The dial path itself is no longer unproven** — it has completed twice in production, both through
+`/voice/test-call` on Gs Techno (`inspect-completed-calls.cjs` → `scratch-cjs/completed-calls-out.txt`):
+
+| Call | When | Duration | Transcript | Result |
+|---|---|---|---|---|
+| `cmxck8rin000369h6oq5nit8n` | 2026-12-07 00:57Z → 01:02Z | **176 s** | 2111 chars, real Q&A (budget 35–45 lakh) | lead `FAQ_ONLY`, no booking |
+| `cmxces1ic0003rxczjgthu1ao` | 2026-12-06 22:24Z → 22:39Z | **155 s** | 2153 chars | lead `FOLLOWUP_D1`, **`bookingId` set** |
+
+So Omnidim agent `215996` + caller ID `2860` place calls, the webhook finds them by
+`omnidimensionCallId`, transcripts land, extraction runs and bookings are created. The two test-call
+leads correctly do **not** consume the monthly lead/call caps (deliberate, see the note in
+`routes/client/voice.ts`) — which is why `callsThisMonth` is still 0. What remains unproven is only
+the **ingest → dial → credit** leg, which is exactly what the 09:00 job exercises.
+
+**Also changed:** the `Call` model's duration column is **`duration`** (seconds), not `durationSec`.
+`verify-b3.cjs` reads `duration` and falls back to `durationSec`.
+
+**B3 is now one command.** `node scratch-cjs/verify-b3.cjs` (read-only) prints the new call row,
+duration, transcript head, lead status/booking, credit movement and queue counters, then a 9-line
+PASS/FAIL verdict against these baselines — **queue `completed` 5 / `failed` 0 · `callsThisMonth` 0 ·
+`callsUsed` 0 / `totalAvailable` 997 · 2 call rows on the lead**. Dry run on 2026-12-11 07:25 IST:
+**0/9 — `G1 NOT YET`**, as expected before the dial (output `scratch-cjs/verify-b3-out.txt`).
+
+**Next action unchanged:** B2 — phone in hand 08:55–09:35 IST, keep the API warm, answer
+`+91 80487 99872`, talk 60–90 s and agree to the site visit, then run `verify-b3.cjs`.
