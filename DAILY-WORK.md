@@ -1718,3 +1718,46 @@ PASS/FAIL verdict against these baselines — **queue `completed` 5 / `failed` 0
 
 **Next action unchanged:** B2 — phone in hand 08:55–09:35 IST, keep the API warm, answer
 `+91 80487 99872`, talk 60–90 s and agree to the site visit, then run `verify-b3.cjs`.
+
+## 2026-12-16 ~03:15 IST — 12-11 dial failed at the provider; caller ID fixed, attempt 4 queued
+
+**What happened to the 12-11 09:00 dial.** `verify-b3.cjs` → **2/9, G1 NOT YET**. The queued job ran
+and created call `cmxifgxnr000ace71hswradn6` at 09:00:02 IST, but Omnidimension rejected the
+dispatch: **404 `number_not_found` — "From Number With id 2860 not found or access denied"**. The
+phone never rang; the lead stayed `NO_ANSWER`, `callAttempts` 3/3, no transcript, no booking, no
+credit movement. Queue `completed` went 5 → 6, `failed` 0. The sandbox was reverted by the 08:00
+cron and is `PAST_DUE` (trial ended 2026-12-12).
+
+**Provider check.** `GET /api/v1/phone_number/list` on the live OmniDimension key returns **one**
+number: id **9101**, `+91 80454 40022`, bought 2026-12-15, KYC `completed`, `outbound_bot_id` 215996
+(GS TECHNO Property Assistant), auto-renew on. Number 2860 / `+91 80487 99872` is gone from the
+account — that was the whole failure, not our code. Agent 215996 still exists.
+
+**Fix applied (all reversible):**
+- `PATCH /admin/clients/cmszxtsl40002nzwckak3fk7i` → `omniPhoneNumberId = 9101`,
+  `omniPhoneNumber = +918045440022`.
+- Sandbox back to `planStatus = TRIAL`, `trialEndsAt = 2026-12-16T18:29:59Z` (23:59:59 IST today,
+  after today's 08:00 trial-expiry cron and after the 09:00 window).
+- Lead `cmx85yalh00047suvjmji1eyt`: `maxAttempts` 3 → **4** (attempt 3 was burnt on the provider
+  404, not on a real dial).
+
+**Re-dial queued.** `POST /admin/leads/cmx85yalh00047suvjmji1eyt/re-dial` → `queued: true`, `via: redis`, job
+`call:cmx85yalh00047suvjmji1eyt:QUALIFICATION:4`, attempt 4. `/admin/queues/stats` → `call`
+**delayed 1, failed 0**. Lead `NO_ANSWER`, `callAttempts 3/4`.
+
+Note: the dial is a re-dial job, not a fresh webhook ingest — the fresh-ingest leg of G1 is still
+unproven.
+
+**B5 revert snapshot (new pre-test values):**
+- `cmszxtsl40002nzwckak3fk7i` (Gs Techno): `planStatus = PAST_DUE`, `trialEndsAt =
+  2026-12-12T23:59:59.000Z` (as it was after the 12-11 attempt). Keep caller ID 9101.
+
+**Next action — B2: YOU.** Phone in hand from **08:55 IST**; wake the API (open the site or hit
+`/health`) so the worker is not cold; the dial now comes from **`+91 80454 40022`** (not the old
+number); answer 09:00–09:30 IST, talk 60–90 s, agree to a site visit; then the agent runs
+`verify-b3.cjs`.
+
+**Still open from earlier:** local `main` is **3 docs commits ahead** of `origin/main`
+(`ecc60db`, `b356ea1`, `7a5c29e`) — needs a classic PAT with `repo` scope from you to push, and the
+12-11 PAT still needs deleting on GitHub. D1 dashboard webhook + Sentry project + voice funding
+remain yours.
