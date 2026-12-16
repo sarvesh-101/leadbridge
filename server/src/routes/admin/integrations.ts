@@ -385,4 +385,19 @@ export default async function adminIntegrationRoutes(fastify: FastifyInstance) {
       sourceDoc: "docs/portal-ingestion-setup.md",
     };
   });
+
+  // ─── POST /admin/error-reporting/test — deliberate Sentry test error ──
+  // Sends one tagged error to Sentry using SENTRY_DSN so the alert rule can be
+  // proven. Safe when the DSN is unset: returns sent:false.
+  fastify.post("/admin/error-reporting/test", async (_request: FastifyRequest) => {
+    const { reportError, getRelease } = await import("../../utils/error-reporting");
+    const err = new Error("Deliberate test error from /admin/error-reporting/test");
+    const sent = await reportError(err, { service: "sentry-alert-test", route: "/admin/error-reporting/test" });
+    return {
+      sent,
+      release: getRelease(),
+      dsnConfigured: !!process.env.SENTRY_DSN,
+      message: sent ? "Test error sent to Sentry" : "SENTRY_DSN is not set — nothing was sent",
+    };
+  });
 }

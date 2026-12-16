@@ -150,3 +150,7 @@ services:
         value: "2000"
       - key: TRIAL_DAYS
         value: "30"
+      # Sentry error reporting. Unset = errors only go to Render logs.
+      # Set the project DSN here (or in the Render dashboard) to enable alerts.
+      - key: SENTRY_DSN
+        sync: false

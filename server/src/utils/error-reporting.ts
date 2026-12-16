@@ -19,6 +19,16 @@ interface ReportContext {
   [key: string]: unknown;
 }
 
+/**
+ * Release tag for Sentry. Render injects RENDER_GIT_COMMIT on every deploy,
+ * so events carry the exact commit that produced them. Falls back to
+ * APP_RELEASE, then "dev".
+ */
+export function getRelease(): string {
+  const commit = process.env.RENDER_GIT_COMMIT || process.env.APP_RELEASE || "";
+  return commit ? `leadbridge@${commit.slice(0, 7)}` : "leadbridge@dev";
+}
+
 let sentryConfig: { host: string; publicKey: string; projectId: string } | null | undefined;
 
 function getSentryConfig(): { host: string; publicKey: string; projectId: string } | null {
@@ -43,9 +53,9 @@ function getSentryConfig(): { host: string; publicKey: string; projectId: string
  * Send an error event to Sentry. Safe no-op when SENTRY_DSN is unset.
  * Never throws — errors here are logged and swallowed.
  */
-export async function reportError(error: Error | unknown, context: ReportContext = {}): Promise<void> {
+export async function reportError(error: Error | unknown, context: ReportContext = {}): Promise<boolean> {
   const cfg = getSentryConfig();
-  if (!cfg) return; // Not configured — no-op
+  if (!cfg) return false; // Not configured — no-op
 
   const eventId = crypto.randomUUID().replace(/-/g, "");
 
@@ -58,6 +68,13 @@ export async function reportError(error: Error | unknown, context: ReportContext
     platform: "node",
     message,
     level: "error",
+    release: getRelease(),
+    environment: process.env.NODE_ENV || "development",
+    server_name: process.env.RENDER_SERVICE_NAME || "leadbridge-api",
+    tags: {
+      service: process.env.RENDER_SERVICE_NAME || "leadbridge-api",
+      ...(context.service ? { context: String(context.service) } : {}),
+    },
     exception: error instanceof Error
       ? {
           values: [
@@ -95,10 +112,13 @@ export async function reportError(error: Error | unknown, context: ReportContext
     });
     if (!res.ok) {
       logger.warn({ status: res.status, eventId }, "Sentry report failed (non-fatal)");
+      return false;
     }
+    return true;
   } catch (err: any) {
     // Never let error reporting break the app
     logger.warn({ err: err.message }, "Sentry report threw (non-fatal)");
+    return false;
   }
 }
 
