@@ -353,7 +353,7 @@ You can take a payment without this. You cannot hold a paying client's leads wit
 **Done when:** the forced error appears in Sentry with the current release, and an alert rule is on
 for 5xx / worker failures.
 
-- [ ] 2.5.1 Test error visible + alert on
+- [x] 2.5.1 Test error visible + alert on
 
 ### E2 Backup **and one restore** — ME+YOU · task 14
 
@@ -1761,3 +1761,15 @@ number); answer 09:00–09:30 IST, talk 60–90 s, agree to a site visit; then t
 (`ecc60db`, `b356ea1`, `7a5c29e`) — needs a classic PAT with `repo` scope from you to push, and the
 12-11 PAT still needs deleting on GitHub. D1 dashboard webhook + Sentry project + voice funding
 remain yours.
+
+**2026-12-16 — E1 Sentry done (task 13, 2.5.1).** `SENTRY_DSN` set on Render `leadbridge-api` by
+the user. Code commit `7589a09` pushed to `main` and deployed: `error-reporting.ts` now sends
+`release` (`leadbridge@<commit7>` from `RENDER_GIT_COMMIT` / `APP_RELEASE`), `environment`
+(`NODE_ENV`), `server_name`, and tags `service`/`context`; added admin-only
+`POST /api/v1/admin/error-reporting/test` (returns `{ sent, release, dsnConfigured, message }`).
+Alert rule on: "Send a notification for high priority issues" (new issue email).
+Test call on prod as `support@converza.tech` → HTTP 200 `sent: true`, `release:
+leadbridge@7589a09`, `dsnConfigured: true`. Sentry issue `ebdfe9bee22b498f9ea394770d7119fe`
+("Deliberate test error from /admin/error-reporting/test") shows release `leadbridge@7589a09`,
+environment `production`; alert email received. **Reminder:** admin password was typed in chat
+on 2026-12-16 — change it; old 12-11 GitHub PAT still to delete.
