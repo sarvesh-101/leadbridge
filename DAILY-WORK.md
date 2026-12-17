@@ -29,8 +29,8 @@ action unblocks it in the dated log at the bottom — never skip ahead and never
 | Production | `https://leadbridge-zy4o.onrender.com` — **new build live 2026-12-11** (all four A4 probes matched, 36/36 admin smoke) |
 | Customers | 12 client rows, 11 `CANCELLED` fixtures + `Gs Techno` (`TRIAL`, the only account with an AI agent `215996` + caller ID `2860` = `+91 80487 99872`) |
 | MRR | **₹0** |
-| Calls completed end-to-end | **2 via `/voice/test-call`** (2026-12-06 `duration 155s`, 2026-12-07 `duration 176s` — transcripts non-empty, one lead booked); **0 via lead ingest → dial**, which is what G1 needs |
-| v1 gates passed | **0 of 4** (plus 1.6 and 2.5, both untested in production) |
+| Calls completed end-to-end | **3** — 2 via `/voice/test-call` (2026-12-06, 2026-12-07); **1 via the re-dial of lead `cmx85yalh00047suvjmji1eyt`** (2026-12-17, call `cmxr243t7001948vmgftroeon`, `duration 97s`, transcript 1232 chars, lead `BOOKED`, booking `cmxr26ozg001g48vm4aa0050b`) |
+| v1 gates passed | **1 of 4** — G1 done 2026-12-17 (the fresh-ingest → dial leg is still unproven; the pass used the admin re-dial) |
 | Ready to onboard a stranger? | **No** — `/setup` never run in production, email + SMS ingestion `unconfigured`, voice balance `minutesPurchased: 0` |
 
 **Already done, do not repeat:** Phase 0.1 (green tree) and Phase 0.2 (three fixes committed `9dc4cb7`).
@@ -173,7 +173,7 @@ do not hang up first — let it close the call.
 
 **Done when:** you actually spoke and agreed to a visit.
 
-- [ ] 1.2 Call answered, visit agreed
+- [x] 1.2 Call answered, visit agreed (2026-12-17, attempt 5)
 
 ### B3 Verify the whole path — ME · task 5
 
@@ -183,10 +183,10 @@ do not hang up first — let it close the call.
 - credit / `callsThisMonth` decremented;
 - `call` queue `completed` incremented, `failed: 0`.
 
-- [ ] Call completed with transcript
-- [ ] Lead booked/qualified with `bookingId`
-- [ ] Credit decrement visible
-- [ ] Queue completed, zero failed
+- [x] Call completed with transcript
+- [x] Lead booked/qualified with `bookingId`
+- [x] Credit decrement visible
+- [x] Queue completed, zero failed
 
 ### B4 If it fails — decision tree (ME, stop after 45 min) · after B3
 
@@ -201,9 +201,9 @@ do not hang up first — let it close the call.
 
 ### B5 Close out G1 — ME · task 6
 
-- [ ] `Gs Techno` reverted to `PAST_DUE` + its pre-test `trialEndsAt`
-- [ ] Dated entry: call id, transcript length, booking result, credit value
-- [ ] **G1** ticked in the gate table
+- [x] `Gs Techno` reverted to `PAST_DUE` + its pre-test `trialEndsAt`
+- [x] Dated entry: call id, transcript length, booking result, credit value
+- [x] **G1** ticked in the gate table
 
 ---
 
@@ -426,7 +426,7 @@ database edits.**
 
 | # | Gate | Evidence required |
 |---|---|---|
-| G1 | One lead end-to-end | Call row `COMPLETED` + transcript + booking + credit decrement |
+| G1 | One lead end-to-end | ✅ 2026-12-17 — call `cmxr243t7001948vmgftroeon` `COMPLETED` 97s + 1232-char transcript + lead `BOOKED` with booking `cmxr26ozg001g48vm4aa0050b` + credit decrement (rollover 497→495, ₹7.44 call cost). Passed via admin re-dial; fresh-ingest → dial still unproven |
 | G2 | One paying customer | `ACTIVE` external account + real `Payment` + GSTIN invoice + MRR > 0 |
 | G3 | 3 trials from outreach | 3 real signups + ≥1 testimonial |
 | G4 | Hygiene | 4 credentials rotated + 30-min visual pass recorded |
@@ -464,7 +464,7 @@ every trial as a G1 run (F3).
 
 WhatsApp business-number verification (Meta-side) · rebrand to Converza everywhere · `render.yaml`
 service rename · infra/metrics renames · DLT/DND · PRO call-cap re-tune · mobile sweep beyond G4's
-login/dashboard/billing pass · Facebook Lead Ads ingestion · any new admin console feature.
+login/dashboard/billing pass · Facebook Lead Ads ingestion · any new admin console feature · inbound-call recording (a lead who calls the AI number back is not linked to a lead — see 2026-12-17 note).
 
 ---
 
@@ -1783,3 +1783,49 @@ Restore drill: downloaded the newest dump, ran a throwaway PostgreSQL 17.9 serve
 55432 in `tmp/pg-restore/`, restored with `psql` (36 public tables; only 4 errors, all from
 Supabase-only `supabase_vault` extension / `vault.secrets`, no app tables affected).
 Row counts — prod vs scratch: `Client` 1/1, `Lead` 15/15, `Call` 18/18. **Match.**
+
+**2026-12-17 — 12-16 09:00 dial: outbound rang, callback was a real AI booking, but not recorded.**
+User report: phone rang at the set time (09:00 IST), user did not pick up, then called the AI
+number back. Checks against OmniDimension call logs and our DB:
+- Outbound call row `cmxpko7kf0077ce71ck5d4mjy` created 09:00:03 IST. OmniDimension log `13439408`
+  (`call_sid call_1797391805600_6ebfbdf0`, from `+918045440022` to `+919892265916`) = **no-answer,
+  0 s**, logged 09:01:01 IST. Webhook landed; call row `NO_ANSWER`, lead `NO_ANSWER`, attempts 4/4.
+- **09:03:43 IST: inbound call `13439515` (`call_sid 1797391886.3166`) from the user to
+  `+918045440022`, 132 s, status completed (`hangup_source: user`).** Real qualification transcript
+  (1,897 chars): budget 35–50 lakh, New Bombay, 1 BHK, timeline 2027, 50% cash + 50% loan,
+  investment; extracted `call_outcome: booked`, `booking_date: 2026-12-23`, `booking_time: 5:00 PM`.
+- **That inbound call is not in LeadBridge.** It has no Call row (the product only records outbound
+  calls it starts). The webhook lookup found no matching row and the `webhook-retry` queue gave up:
+  `failed: 6`, latestError `Call record 1797391886.3166 not found after retry 1`. Lead is still
+  `NO_ANSWER`, no transcript, no booking, credits unchanged. G1 verdict `verify-b3.cjs`: **3/9**.
+- **Decision (user: "whichever is better") — Option A:** retry the outbound dial. Prep done:
+  client Gs Techno back to `TRIAL`, `trialEndsAt = 2026-12-17T18:29:59Z` (23:59:59 IST today);
+  lead `maxAttempts` 4 → **5** (callAttempts 4, status `NO_ANSWER`). Re-dial (attempt 5) will be
+  queued on the user's READY, inside the 09:00–21:00 IST window.
+- Inbound-call handling moved to the deferred list (not needed to pass G1; it is a real gap).
+- B5 revert snapshot unchanged: Gs Techno `planStatus = PAST_DUE`, `trialEndsAt =
+  2026-12-12T23:59:59.000Z`.
+
+**2026-12-17 — G1 PASSED: re-dial attempt 5 completed with transcript, booking and credit decrement.**
+User picked up the attempt-5 re-dial and talked. `node scratch-cjs/verify-b3.cjs` → **9/9 — G1 PASSES**:
+- Call `cmxr243t7001948vmgftroeon` (created 2026-12-17T04:26:04Z = 09:56 IST): `COMPLETED`,
+  duration **97 s**, transcript **1232 chars** (budget 6 crore, Andheri, site visit agreed).
+- Lead `cmx85yalh00047suvjmji1eyt`: `BOOKED`, `callAttempts 5/5`, `bookingId
+  cmxr26ozg001g48vm4aa0050b`, score 65.
+- Booking `cmxr26ozg001g48vm4aa0050b`: `CONFIRMED`, 2026-12-17 11:00 AM, Mumbai, `sourceCallId` =
+  the completed call.
+- Credit decrement: `rolloverCalls` 497 → 495, `totalAvailable` 997 → 995; `callsThisMonth` stays 0
+  because consumption order is prepaid → rollover → monthly. `CreditTransaction` rows for the call:
+  `BROKER_CALL` marker + `CONSUME` ₹7.44 (2 min × ₹4.6/min).
+- Queue: `completed` 5 → 10, `failed` 0, `delayed` 0, `active` 0.
+- `verify-b3.cjs` credit checks fixed: they looked only at `callsThisMonth` (misses rollover
+  consumption) and the broker-credits list drops a client once it is `PAST_DUE`; now they fall back
+  to the client row and count rollover/prepaid movement.
+
+B5 close-out done (`scratch-cjs/close-g1.cjs --apply`): Gs Techno back to `PAST_DUE`,
+`trialEndsAt = 2026-12-12T23:59:59.000Z`, caller ID kept `9101 / +918045440022`.
+Caveat: G1 passed through the admin re-dial, not fresh webhook ingest → dial. The fresh-ingest leg
+is still unproven.
+
+**Next action:** task 7 — C1 `/setup` on a throwaway account (needs the deployed build; `/setup` has
+never run in production). Then C2 email forwarding and C3 voice funding.
