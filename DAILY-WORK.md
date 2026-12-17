@@ -367,8 +367,8 @@ a scratch database.
 succeeds with matching row counts for `Client`, `Lead`, `Call`. A backup you never restored is not
 a backup.
 
-- [ ] Dump job runs on schedule
-- [ ] Restore into scratch DB matches row counts
+- [x] Dump job runs on schedule
+- [x] Restore into scratch DB matches row counts
 
 ---
 
@@ -1773,3 +1773,13 @@ leadbridge@7589a09`, `dsnConfigured: true`. Sentry issue `ebdfe9bee22b498f9ea394
 ("Deliberate test error from /admin/error-reporting/test") shows release `leadbridge@7589a09`,
 environment `production`; alert email received. **Reminder:** admin password was typed in chat
 on 2026-12-16 — change it; old 12-11 GitHub PAT still to delete.
+
+**2026-12-17 — E2 backup + restore drill done (task 14, 2.5.2).** Supabase project is on the
+**Free plan** — no Supabase backups and no PITR, so we rely on our own dump job.
+Scheduler is **Option B, GitHub Actions** (`db-backup.yml`): 336 runs, all success, newest
+`2026-12-16T20:35Z` (`main`). Private bucket `db-backups` already exists and holds **179
+dumps** since 2026-10-13 (newest `converza_20261216_203516.sql.gz`, 97,548 bytes).
+Restore drill: downloaded the newest dump, ran a throwaway PostgreSQL 17.9 server on port
+55432 in `tmp/pg-restore/`, restored with `psql` (36 public tables; only 4 errors, all from
+Supabase-only `supabase_vault` extension / `vault.secrets`, no app tables affected).
+Row counts — prod vs scratch: `Client` 1/1, `Lead` 15/15, `Call` 18/18. **Match.**
