@@ -232,7 +232,7 @@ create voice agent (name, language, script) → choose a number → wait for `ph
 **Done when:** the throwaway client row has an agent id **and** a caller ID, `phoneSetupStatus` is
 `LIVE`, and its dashboard loads without a 500.
 
-- [ ] 1.6.1 `/setup` completes on a fresh account
+- [x] 1.6.1 `/setup` completes on a fresh account
 
 ### C2 Email forwarding end-to-end — ME+YOU · task 8
 
@@ -1829,3 +1829,32 @@ is still unproven.
 
 **Next action:** task 7 — C1 `/setup` on a throwaway account (needs the deployed build; `/setup` has
 never run in production). Then C2 email forwarding and C3 voice funding.
+
+**2026-12-18 — 1.6.1 done (task 7, C1): `/setup` completes on the throwaway account.**
+- Pushed `6faa204` (setup wizard fix: cartesia voice default + client `/choose` endpoint) and
+  `37da067` (test mock fix) to `main` with the PAT the user supplied. `origin/main` is now
+  `37da067`. Render is Live (agent create returned 201). Vercel is Live: the `/setup` chunk is now
+  `page-a17dd0f6222e811a.js` (`phone-numbers/choose` present, `phone-numbers/attach` gone).
+- Cleared Gs Techno's caller ID (`omniPhoneNumberId`/`omniPhoneNumber` set to null; it still holds
+  agent 215996) so the only platform number (9101) could be chosen by the throwaway.
+- `scratch-cjs/setup-c1.cjs` against prod: login 200 → `/me` 200 → phones lists 9101 (unassigned) →
+  `POST /voice/agents` **201** (OmniDimension agent **295731** "test AI Agent") → PATCH `/me` +
+  `POST /territories/claim` 200 → `POST /voice/phone-numbers/choose` **201** (`agentAttached` true) →
+  PATCH `{phoneSetupStatus: LIVE}` 200.
+- Throwaway row `sales@gstechno.info` (`cmxspb330003e48vms35o7grm`): `omniAgentId 295731`,
+  `omniPhoneNumberId 9101`, `omniPhoneNumber +918045440022`, `phoneSetupStatus LIVE`, city Pune /
+  zone Kothrud, leadSources 99acres + magicbricks. OmniDimension number 9101: `active_bot_id 295731`.
+- Dashboard API as the throwaway (all 200): `/me`, `/dashboard`, `/me/usage`, `/leads`, `/calls`,
+  `/voice/agents`, `/voice/agent-id`, `/voice/phone-numbers`, `/settings/webhooks`, `/billing`,
+  `/notifications/unread-count`, `/forwarding/address`, `/integrations`.
+- Checks were API-level (same calls the wizard makes) plus deployed-bundle inspection; no browser
+  click-through was done.
+- Note: `onboardingComplete` stays `false` — client `PATCH /me` allow-list drops it. No route reads
+  that field, so the dashboard is not blocked.
+- CI: `integration-status.test.ts` failed on `main` because its mock had no `fastify.post` (admin
+  error-reporting route). Added `post: vi.fn()` (`37da067`); that file is 6/6 green. Full suite
+  before the fix: 333 passed / 6 failed, all 6 in that file.
+- Number state: 9101 now belongs to the throwaway; Gs Techno has no caller ID until a number is
+  bought or moved back. The PAT typed in chat on 12-18 should be deleted; the 12-11 PAT too.
+- **Next:** task 8 (C2, needs Gmail app password), task 9 (C3, needs voice minutes funded), task 10
+  (D1, Razorpay webhook), task 11 (D2, real customer).
