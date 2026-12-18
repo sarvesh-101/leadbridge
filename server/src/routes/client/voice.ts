@@ -156,7 +156,7 @@ export default async function clientVoiceRoutes(fastify: FastifyInstance) {
         language: request.body.language || "hi-IN",
         languages,
         transferToNumber,
-        voiceProvider: request.body.voiceProvider || "eleven_labs",
+        voiceProvider: request.body.voiceProvider || "cartesia",
         voiceId: request.body.voiceId,
         modelName: request.body.modelName || "gpt-4o-mini",
         // T12: use the rendered Converza representative prompt (plan +

@@ -80,6 +80,10 @@ const envSchema = z.object({
   // Default ElevenLabs voice ID for AI agents (Rachel)
   DEFAULT_ELEVENLABS_VOICE_ID: z.string().default("21m00Tcm4TlvDq8ikWAM"),
 
+  // Default Omnidim voice: our org rejects eleven_labs; cartesia is the allowed TTS.
+  // "Riya - College Roommate" — the voice of the working production agent 215996.
+  DEFAULT_OMNIDIM_VOICE_ID: z.string().default("faf0731e-dfb9-4cfc-8119-259a79b27e12"),
+
   // Twilio — Direct phone number purchasing (alternative to Omnidimension)
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),

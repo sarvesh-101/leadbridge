@@ -113,7 +113,7 @@ export class OmnidimensionVoiceProvider implements VoiceAIProvider {
       language: cfg.language || "hi-IN",
       languages: cfg.languages,
       transferToNumber: cfg.transferToNumber,
-      voiceProvider: cfg.voiceProvider || "eleven_labs",
+      voiceProvider: cfg.voiceProvider || "cartesia",
       voiceId: cfg.voiceId,
       modelName: cfg.modelName || "gpt-4o-mini",
       systemPrompt,

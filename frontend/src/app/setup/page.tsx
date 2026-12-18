@@ -73,7 +73,9 @@ export default function SetupPage() {
           api.get<any>("/me"),
           api.get<any>("/voice/phone-numbers").catch(() => ({ numbers: [] })),
         ]);
-        setPhoneNumbers(phonesRes.numbers || []);
+        // Only show numbers nobody else holds — the client endpoint is /choose
+        // (the old /attach call was admin-only and failed for every broker).
+        setPhoneNumbers((phonesRes.numbers || []).filter((n: any) => !n.assigned || n.assignedToMe));
         setPhoneSetupStatus(meRes.client?.phoneSetupStatus || "PENDING");
         setAgentId(meRes.client?.omniAgentId ? parseInt(meRes.client.omniAgentId) : null);
         setAgentName(meRes.client?.businessName ? `${meRes.client.businessName} AI Agent` : "");
@@ -179,9 +181,8 @@ export default function SetupPage() {
     if (!selectedPhoneId || !agentId) return;
     setLoading("attach-phone");
     try {
-      await api.post("/voice/phone-numbers/attach", {
+      await api.post("/voice/phone-numbers/choose", {
         phoneNumberId: selectedPhoneId,
-        agentId,
       });
       setPhoneSetupStatus("NUMBER_CONNECTED");
       toast.success("Phone number connected!");

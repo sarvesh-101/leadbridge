@@ -102,10 +102,15 @@ export async function createAgent(params: CreateAgentParams): Promise<OmnidimAge
     };
   }
 
-  // Voice configuration — default to Rachel (ElevenLabs) if no voiceId provided
+  // Voice configuration — our Omnidim org rejects eleven_labs, so cartesia is the default.
+  const voiceProvider = params.voiceProvider || "cartesia";
   body.voice = {
-    provider: params.voiceProvider || "eleven_labs",
-    voice_id: params.voiceId || config.DEFAULT_ELEVENLABS_VOICE_ID,
+    provider: voiceProvider,
+    voice_id:
+      params.voiceId ||
+      (voiceProvider === "cartesia"
+        ? config.DEFAULT_OMNIDIM_VOICE_ID
+        : config.DEFAULT_ELEVENLABS_VOICE_ID),
     speech_speed: 1.0,
   };
 
