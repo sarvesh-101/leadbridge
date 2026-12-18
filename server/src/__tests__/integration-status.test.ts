@@ -90,6 +90,7 @@ function buildRouteHarness(db: { clients: ClientRow[] }) {
     get: vi.fn((path: string, handler: (req: any, reply: any) => Promise<unknown>) => {
       handlers[path] = handler;
     }),
+    post: vi.fn(),
     log: { info: vi.fn() },
     prisma: {
       client: {
