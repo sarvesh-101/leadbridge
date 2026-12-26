@@ -28,6 +28,34 @@ export interface OmnidimAgent {
   createdAt?: string;
 }
 
+/**
+ * Default greeting when the caller does not supply one. A missing welcome
+ * message makes an outbound agent stay silent after the callee picks up.
+ */
+export const DEFAULT_WELCOME_MESSAGE =
+  "Hello, this is Riya, an AI assistant calling about your property enquiry. Is this a good time for two minutes?";
+
+/**
+ * Fields the post-call webhook must extract. The call webhook handler reads
+ * these keys (budget, location, ..., booking_requested, booking_date,
+ * booking_time, call_outcome) to update the lead and create bookings.
+ */
+export const QUALIFICATION_EXTRACTED_VARIABLES = [
+  { key: "budget", description: "The caller's budget for the property, exactly as stated (e.g. '80 lakh', '1.2 crore'). 'Not specified' if never mentioned." },
+  { key: "location", description: "The area, suburb or locality the caller wants to buy in. 'Not specified' if never mentioned." },
+  { key: "timeline", description: "When the caller plans to buy, e.g. 'immediately', 'within 3 months', 'next year'. 'Not specified' if never mentioned." },
+  { key: "property_type", description: "The kind of property the caller wants: flat, villa, plot or commercial. 'Not specified' if never mentioned." },
+  { key: "bedrooms", description: "The configuration the caller wants, e.g. '1 BHK', '2 BHK', '3 BHK'. 'Not specified' if never mentioned." },
+  { key: "booking_requested", description: "Return exactly 'true' if the caller agreed to a site visit or a meeting with the team, otherwise 'false'." },
+  { key: "booking_date", description: "The date the caller agreed for the site visit or meeting, in ISO format YYYY-MM-DD. Empty string if no date was agreed." },
+  { key: "booking_time", description: "The time the caller agreed for the site visit or meeting, e.g. '11:00 AM'. Empty string if no time was agreed." },
+  { key: "property_address", description: "The project, building or office location mentioned for the visit, if any. Empty string if none." },
+  { key: "sentiment", description: "The caller's overall sentiment or interest: 'positive', 'neutral' or 'negative'." },
+  { key: "qualified", description: "Return exactly 'true' if the caller shared a real requirement with budget and timeline, otherwise 'false'." },
+  { key: "call_outcome", description: "One of: 'booked' (visit or meeting agreed), 'faq-only' (interested and qualified but no booking), 'not-interested', 'callback-requested', 'wrong-number'." },
+  { key: "language", description: "The language the caller spoke mostly: 'hinglish', 'hindi' or 'english'." },
+];
+
 export interface CreateAgentParams {
   name: string;
   welcomeMessage?: string;
@@ -72,9 +100,14 @@ export async function listAgents(): Promise<OmnidimAgent[]> {
 export async function createAgent(params: CreateAgentParams): Promise<OmnidimAgent> {
   const body: Record<string, unknown> = {
     name: params.name,
+    // These agents place outbound lead calls. OmniDimension defaults to
+    // "Incoming" (an agent that answers calls), and an outbound call dialled
+    // with an Incoming agent connects but the agent never speaks.
+    call_type: "Outgoing",
   };
 
-  if (params.welcomeMessage) body.welcome_message = params.welcomeMessage;
+  body.welcome_message = params.welcomeMessage?.trim() || DEFAULT_WELCOME_MESSAGE;
+  body.is_welcome_message_dynamic = false;
   // Omnidim `languages`: display-name strings exactly as in their dashboard picker;
   // unrecognized names are silently skipped by their API.
   if (params.languages?.length) {
@@ -138,11 +171,17 @@ export async function createAgent(params: CreateAgentParams): Promise<OmnidimAge
     },
   ];
 
-  // Post-call webhook
+  // Post-call webhook. OmniDimension ignores a webhook action without
+  // `enabled: true`, so the old shape ({ webhook: { url } }) created agents
+  // with NO post-call config and call-end events never reached us.
   if (params.webhookUrl) {
     body.post_call_actions = {
       webhook: {
+        enabled: true,
         url: params.webhookUrl,
+        include: ["summary", "extracted_variables", "fullConversation", "sentiment"],
+        extracted_variables: QUALIFICATION_EXTRACTED_VARIABLES,
+        trigger_call_statuses: ["completed", "failed", "no-answer", "busy"],
       },
     };
   }

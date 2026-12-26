@@ -2,7 +2,7 @@
  * V2 (T12) — the rendered AI prompt must match config and leak nothing internal.
  */
 import { describe, expect, it } from "vitest";
-import { findForbiddenPromptStrings, plansTableMarkdown, renderConverzaPrompt, resolveAgentSystemPrompt } from "../ai/prompt";
+import { findForbiddenPromptStrings, plansTableMarkdown, PROPERTY_QUALIFICATION_PROMPT, renderConverzaPrompt, resolveAgentSystemPrompt } from "../ai/prompt";
 
 describe("AI representative prompt", () => {
   it("renders both config tables with no placeholder left", () => {
@@ -26,11 +26,15 @@ describe("AI representative prompt", () => {
     expect(findForbiddenPromptStrings(renderConverzaPrompt())).toEqual([]);
   });
 
-  it("agent creation uses the rendered prompt unless the broker supplied one", () => {
-    // T12: the call provider receives this value on POST /voice/agents.
+  it("agent creation uses the property qualification prompt unless the broker supplied one", () => {
+    // The call provider receives this value on POST /voice/agents. A broker's
+    // agent calls home-buyer leads, so it must not pitch Converza's own plans.
     const rendered = resolveAgentSystemPrompt();
-    expect(rendered).toContain("Starter");
+    expect(rendered).toBe(PROPERTY_QUALIFICATION_PROMPT);
+    expect(rendered).toContain("site visit");
+    expect(rendered).not.toContain("Converza");
     expect(rendered).not.toMatch(/{{[A-Z_]+}}/);
+    expect(findForbiddenPromptStrings(rendered ?? "")).toEqual([]);
     expect(resolveAgentSystemPrompt("custom broker script")).toBe("custom broker script");
     expect(resolveAgentSystemPrompt("   ")).toBe(rendered);
   });
