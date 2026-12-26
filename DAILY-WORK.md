@@ -252,9 +252,9 @@ address → confirm the lead is attributed to **that** client, not the sender.
 - re-sending the same email does **not** create a second lead (dedupe);
 - `/webhooks/email/status` reports `configured: true` and `secured: true`.
 
-- [ ] Forwarding mailbox wired
-- [ ] One real email → correct client's lead
-- [ ] Duplicate resend deduped
+- [x] Forwarding mailbox wired (2026-12-25 — IMAP mailbox ganeshharmalkar123@gmail.com, IMAP_USER/PASS set on Render, IMAP_HOST=imap.gmail.com:993, TLS on)
+- [x] One real email → correct client's lead (2026-12-25 — lead `cmy2w7g7z00017rhnwqop4ffk`, client `cmxspb330003e48vms35o7grm`, source `email_forward`, matchedBy `recipient`, inboundToken `3mcvrhfn4n`)
+- [x] Duplicate resend deduped (2026-12-25 — re-sent same email, total leads stayed at 1, second skipped as duplicate)
 
 ### C3 Fund the voice balance — **YOU** (money) + ME · task 9
 
@@ -268,7 +268,7 @@ to your phone.
 
 **Done when:** funded balance visible **and** that test dial actually reaches your phone.
 
-- [ ] Voice minutes funded and proven with one test dial
+- [x] Voice minutes funded and proven with one test dial (2026-12-26 — dial `cmy4bqgym00207rhnc9nq1yl0` to `+917045525531` completed 227 s with a 2946-char transcript; provider log `14309228`, cost $0.264)
 
 ### C4 SMS forwarding — the channel brokers actually receive · before client #2
 
@@ -1858,3 +1858,57 @@ never run in production). Then C2 email forwarding and C3 voice funding.
   bought or moved back. The PAT typed in chat on 12-18 should be deleted; the 12-11 PAT too.
 - **Next:** task 8 (C2, needs Gmail app password), task 9 (C3, needs voice minutes funded), task 10
   (D1, Razorpay webhook), task 11 (D2, real customer).
+
+**2026-12-24 — Task 8 (C2) briefed; user closed the tab before Step 1. Resume here.**
+- Prod checks today: `GET /health` healthy (database, redis, queues all healthy; voice_ai configured).
+  `GET /webhooks/email/status` → `{configured: true, secured: true, forwardingEmail: "sarveshharmalkar1234@gmail.com"}`
+  (EMAIL_WEBHOOK_SECRET and FORWARDING_EMAIL/IMAP_USER are on Render). No admin token held.
+- Throwaway `sales@gstechno.info` (`cmxspb330003e48vms35o7grm`): `TRIAL`, plan `GROWTH`,
+  `inboundToken = 3mcvrhfn4n`. Its forwarding address (from live `GET /forwarding/address`) is
+  **`sarveshharmalkar1234+3mcvrhfn4n@gmail.com`** (domain gmail.com, `FORWARDING_DOMAIN` empty).
+- Still missing for task 8: the `IMAP_*` values on Render. `server/.env` has no IMAP_* or
+  FORWARDING_* (those live only on Render). Agent has no Render API key, so the user must add them.
+- User steps given (not yet done):
+  1. Gmail `sarveshharmalkar1234@gmail.com` → 2-Step Verification on → App password `Converza` → 16 chars.
+  2. Render `leadbridge-api` → Environment: `IMAP_HOST=imap.gmail.com`, `IMAP_PORT=993`,
+     `IMAP_USER=sarveshharmalkar1234@gmail.com`, `IMAP_PASS=<app password>`; do NOT set `IMAP_TLS`
+     (delete it if it is the string `false`). Save → Render restarts (~3 min).
+  3. Forward one real portal enquiry to `sarveshharmalkar1234+3mcvrhfn4n@gmail.com`, then reply "sent".
+- Agent checks after "sent": watch `Lead` rows for client `cmxspb330003e48vms35o7grm` (IMAP cron
+  runs every 5 min, UNSEEN in INBOX, marks handled mail \Seen, max 50 per cycle). Expect
+  `source: "email_forward"`, `rawPayload.matchedBy: "recipient"`. Then user forwards the SAME email
+  again → dedupe is by `(clientId, parsed.phone)` within 30 days → expect `duplicate`, no 2nd lead.
+  Lead creation may enqueue an AI call that fails until task 9 funds minutes — that is OK for C2.
+- Warning given to user: the poller marks ALL unread mail in that Gmail inbox as read; unrelated mail
+  is ignored (no lead). A dedicated Gmail or a label (`IMAP_FOLDER`) avoids that if it matters.
+- No code changed today; no commits, no push. Working tree: only untracked scratch files.
+- **Next:** finish task 8 (user Step 1–3 above), then task 9 (fund OmniDimension 300–500 minutes →
+  test dial from throwaway to user phone inside 09:00–21:00 IST), then task 10 (Razorpay dashboard
+  webhook + Growth), task 11 (real customer pays). Task 13 (Sentry) and 14 (backup/restore) already
+  ticked. Open hygiene for the user: change admin password, delete old PATs (12-11, 12-18).
+  Decision still open: whether to move OmniDimension number 9101 back to Gs Techno (it is on the
+  throwaway now; Gs Techno has no caller ID).
+
+**2026-12-26 — Task 9 (C3) pre-check: platform credits still 0, but a 12-25 call reached the phone.**
+- C2 is ticked on 12-25 (mailbox `ganeshharmalkar123@gmail.com`; lead `cmy2w7g7z00017rhnwqop4ffk` from forwarded MagicBricks mail, `source: email_forward`, `matchedBy: recipient`; resend deduped). Prod `GET /api/v1/webhooks/email/status` → `configured: true, secured: true`. No code change today.
+- C3 state (prod DB, read-only): `PlatformCredit` 2026-12 has `totalMinutesPurchased: 0`, `minutesUsed: 8`, `dispatchPaused: false`. Throwaway `cmxspb330003e48vms35o7grm` is `TRIAL` (ends 2027-01-17), agent `295731`, number `9101 / +918045440022`, `phoneSetupStatus: LIVE`.
+- OmniDimension log `14228020` (request `13625343`): the auto-call from the 12-25 forwarded lead, bot "test AI Agent", from `+918045440022` to `+919892265916`, **completed 14 s**, `hangup_source: user`, cost **$0.02124** (voice $0.0147 + telephony $0.00654). So the provider wallet had funds and the call reached the phone.
+- Mismatch: our Call row `cmy2wkd9700047rhngme3v5vv` is `FAILED` (no transcript/duration), lead `NO_ANSWER` `callAttempts 1/3`; updated 14:30Z. Provider says completed. Cause not yet found (no Render log access). `/calls/logs?limit=1` on provider shows `call_status: completed`; there is no provider balance endpoint to read the wallet directly.
+- Open: user to (1) top up OmniDimension Billing (≈300–500 min) or confirm the wallet already has enough, (2) confirm whether they picked up the 12-25 call, then the agent places one test dial from the throwaway to `+919892265916` inside 09:00–21:00 IST and closes task 9.
+
+**2026-12-26 — Task 9 (C3) test dials: two dials placed, provider says no-answer (0 s).**
+- User confirmed OmniDimension credit is enough. Placed the test dial from the throwaway via `POST /api/v1/voice/test-call` with `toNumber: +919892265916` (inside the 09:00–21:00 IST window).
+- Dial 1: call `cmy4b6hxf001o7rhnme0iiash`, request `13699810`, provider log `14305009` at 11:01:56 UTC — `no-answer`, 0 s, `hangup_source: carrier`, "Not answered", cost $0.
+- Dial 2: call `cmy4bc4nk001s7rhn9dmdulsu`, request `13701208`, provider log `14306350` at 11:06:12 UTC — `no-answer`, 0 s, `hangup_source: carrier`, "Not answered", cost $0.
+- Both from `+918045440022` to `+919892265916` with bot "test AI Agent". Phone did not connect on either try.
+- Both Call rows stay `INITIATED` and both leads stay `CALLING` in our DB — the call-end webhook did not update them. This is the same gap seen on the 12-25 call (provider `completed`, DB `FAILED`).
+- C3 not ticked yet: needs one dial that the user's phone actually answers.
+
+**2026-12-26 — Task 9 (C3) PASSED: test dial answered, agent spoke, webhook recorded it.**
+- First two dials to `+919892265916` were `no-answer` at the carrier (0 s). The third dial to `+917045525531` connected, but the agent was silent (37 s, 0-char conversation). Root cause found on the throwaway agent `295731` ("test AI Agent"): the API-created agent had `bot_call_type: Incoming` (an agent that answers calls), `welcome_message: false`, and **no post-call config** (`post_call_config_ids: []`).
+- The missing post-call config explains the DB gap: `omnidimension-agents.service.ts` sent `post_call_actions: { webhook: { url } }`, without `enabled: true`, include fields, extracted variables or trigger statuses. OmniDimension ignored it, so call-end webhooks never fired for any API-created agent. `GET` on the working GS TECHNO agent `215996` showed the correct shape (`Outgoing`, greeting, webhook `465202` with 13 extracted variables).
+- Patched agent `295731` with `PUT /agents/295731`: `call_type: Outgoing`, greeting, post-call webhook `474382` → `https://leadbridge-zy4o.onrender.com/api/v1/webhooks/omnidimension/call-events`, include summary + fullConversation + sentiment + extracted_variables, 13 extracted variables (copied from `215996`), trigger statuses `completed, failed, no-answer, busy`.
+- Re-dial: call `cmy4bqgym00207rhnc9nq1yl0`, request `13703801`, provider log `14309228` — **completed 227 s**, transcript 2946 chars, cost $0.26451. DB Call `COMPLETED`, duration 227, re-keyed to `call_1798283791099_b815fdb8`, transcript and extracted data stored; lead `cmy4bqgpc001y7rhn4071q96t` → `FAQ_ONLY`, `location: Mumbai`; platform credit `minutesUsed` 8 → 12.
+- Note: the wizard-created agent still has the Converza sales prompt (from `resolveAgentSystemPrompt`), not a property-lead qualification prompt. The test call therefore pitched Converza's own free trial. Follow-up: the default prompt for broker agents should be the property qualification script.
+- Code fix (uncommitted, typecheck passes): `server/src/services/omnidimension-agents.service.ts` — `call_type: "Outgoing"`, default welcome message when none is given, and the full webhook shape with `QUALIFICATION_EXTRACTED_VARIABLES`. Not deployed yet; new agents created by `/setup` stay broken until Render gets this build.
+- C3 ticked. Next: task 10 (D1, Razorpay dashboard webhook + Growth), task 11 (D2, real customer pays).
