@@ -1931,3 +1931,9 @@ never run in production). Then C2 email forwarding and C3 voice funding.
 - 390×844: all four pages have `scrollWidth === innerWidth` (no page horizontal scroll). Bottom nav: Dashboard, Leads, Calls, Bookings, More. More opens the drawer with a **Billing** link in the "YOUR PLAN" card → Billing is 2 taps. Header search placeholder clips to "Search leads... (Enter t". Leads table scrolls sideways inside its card (Phone column clipped, scrollbar at the bottom of the card). Billing tabs cut "Usage & History"; Settings tabs cut "Privacy & Data". Leads row "..." buttons are 24px (14 buttons under 28px, desktop and mobile).
 - Bug found and fixed: `Sidebar.tsx` active check used `pathname.startsWith(item.href + "/")`, so the Dashboard item (`/dashboard`) highlighted on every `/dashboard/*` page next to the real page. Now exact match for `/dashboard` and `/admin/dashboard`. Frontend `tsc --noEmit` passed; committed locally (not pushed).
 - Not yet ticked: **G4** and the user's own desktop/mobile eyeball. Clipped strips in the 390px view are recorded, not yet fixed.
+
+**2026-12-29 21:15 UTC (2026-12-30 02:45 IST) — Pushed `6d6ebf0`, `e05c355`, `cbaacb1` to `origin/main`.**
+- User supplied a classic PAT; push succeeded (`f54c39a..cbaacb1 main -> main`). `git status -sb` shows `main...origin/main` in sync. Token was not written to `git config` or `~/.git-credentials`.
+- After push: `GET /health` → 200 `healthy`, database/redis/queues healthy; `GET /health/integrations` → razorpay configured, email forwarding configured (imap), voice_ai configured; only `sms_forwarding` unconfigured (C4, deferred).
+- Admin probes (`/admin/system/health`, re-dial 404) could not run: the admin password in old scratch scripts returns 401 `Invalid email or password` (likely already rotated). Needs the current admin password to finish the deploy check.
+- TODO for user: delete the PAT on the GitHub tokens page now.
