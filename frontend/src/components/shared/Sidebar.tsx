@@ -123,7 +123,12 @@ export function Sidebar({ isOpen, onToggle }: SidebarProps) {
       {/* Navigation */}
       <nav className="flex-1 py-4 px-2 space-y-0.5 overflow-y-auto">
         {items.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+          // The Dashboard root must match exactly; "startsWith" made Dashboard
+          // highlight on every /dashboard/* page alongside the real page.
+          const isRoot = item.href === "/dashboard" || item.href === "/admin/dashboard";
+          const isActive = isRoot
+            ? pathname === item.href
+            : pathname === item.href || pathname.startsWith(item.href + "/");
           const isLocked = item.requiredPlan ? !canAccessFeature(currentPlan, item.requiredPlan) : false;
           return (
             <Link

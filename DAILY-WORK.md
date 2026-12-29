@@ -289,7 +289,7 @@ enquiry and gets a call — with zero database edits from us.
 
 ## Stage D — G2: one real paying customer
 
-### D1 Payments prep — *parallel*, YOU + ME · task 10
+### D1 Payments prep — *parallel*, YOU + ME · task 10 — ⏸ **DEFERRED 2026-12-29: waiting for card details**
 
 Can be done in any waiting window; nothing depends on the deploy.
 
@@ -313,11 +313,11 @@ not UPI AutoPay.
 
 **Done when:** good signature → 200, bad signature → 401, tier chosen.
 
-- [ ] Plan IDs confirmed
-- [ ] Webhook created, 7 events, 200/401 proof
+- [x] Plan IDs confirmed (2026-12-26 — Razorpay API 200: STARTER `plan_TzZx6AnyZg1COc` ₹17,699, GROWTH `plan_TzZx6i9gxjn14t` ₹41,299, PRO `plan_TzZx7HGbGReXSR` ₹70,799, monthly)
+- [ ] Webhook created, 7 events, 200/401 proof (endpoint proof done 2026-12-26: valid signature → 200 `{"status":"received"}`, bad signature → 401; dashboard webhook still to create)
 - [ ] Tier chosen (Growth)
 
-### D2 A real customer pays — **YOU**, with them · task 11
+### D2 A real customer pays — **YOU**, with them · task 11 — ⏸ **DEFERRED 2026-12-29: waiting for card details**
 
 1. Fresh **incognito** window → `https://leadbridge-seven.vercel.app`.
 2. Customer signs up with **their** real email and phone (not yours, not a fixture).
@@ -330,7 +330,7 @@ If it fails, the Render log line `Razorpay subscription failed` holds the litera
 
 - [ ] Payment completed by a real customer
 
-### D3 Verify the money loop — ME, closes G2 · task 12
+### D3 Verify the money loop — ME, closes G2 · task 12 — ⏸ **BLOCKED 2026-12-29: waiting for D2 (card details)**
 
 **Done when:** webhook 200 in Razorpay *and* Render logs with no retry storm · client row `ACTIVE`
 with a real `razorpaySubId` and one `Payment` row · invoice PDF shows GSTIN + GS TECHNO and the
@@ -399,12 +399,12 @@ a backup.
 - [ ] `EMAIL_WEBHOOK_SECRET` → update Render **and** the mail provider; agent re-tests the 401
 - [ ] Push PAT from A3 revoked — agent confirms nothing in `git config` / `~/.git-credentials`
 
-### G2 Visual pass — YOU + ME, 30 min · task 19
+### G2 Visual pass — YOU + ME, 30 min · task 19 — agent pass done 2026-12-30; user eyeball still open
 
-- [ ] Desktop as a customer: login → dashboard → leads → billing → settings
-- [ ] 390px: same pages, no horizontal scroll, billing reachable in ≤2 taps, buttons not cut
-- [ ] Record what was actually looked at — the palette sweep has never been opened in a browser
-- [ ] **G4** ticked
+- [x] Desktop as a customer: login → dashboard → leads → billing → settings (1440×900 headless Chrome, throwaway `sales@gstechno.info`, screenshots in `scratch-cjs/visual-pass/`)
+- [x] 390px: same pages, no horizontal scroll, billing reachable in ≤2 taps, buttons not cut (page-level overflowX = 0 on all four pages; Billing is More → Billing = 2 taps. Findings: leads table scrolls sideways inside its card with the Phone column clipped at the right edge; the Billing tab strip cuts "Usage & History" and Settings cuts "Privacy & Data"; the top-bar search placeholder is clipped; the Leads row "..." buttons are under 28px)
+- [x] Record what was actually looked at — palette sweep opened in a browser for the first time (2026-12-30); full notes in the 2026-12-30 log entry below
+- [ ] **G4** ticked (wait for the user's own eyeball; fix the two clipped strips first if wanted)
 
 ---
 
@@ -1912,3 +1912,22 @@ never run in production). Then C2 email forwarding and C3 voice funding.
 - Note: the wizard-created agent still has the Converza sales prompt (from `resolveAgentSystemPrompt`), not a property-lead qualification prompt. The test call therefore pitched Converza's own free trial. Follow-up: the default prompt for broker agents should be the property qualification script.
 - Code fix (uncommitted, typecheck passes): `server/src/services/omnidimension-agents.service.ts` — `call_type: "Outgoing"`, default welcome message when none is given, and the full webhook shape with `QUALIFICATION_EXTRACTED_VARIABLES`. Not deployed yet; new agents created by `/setup` stay broken until Render gets this build.
 - C3 ticked. Next: task 10 (D1, Razorpay dashboard webhook + Growth), task 11 (D2, real customer pays).
+
+**2026-12-26 — Task 10 (D1) agent part done; Razorpay dashboard steps sent to user.**
+- Live plan check via Razorpay API (GET /v1/plans/<id>, 200 for all three): STARTER `plan_TzZx6AnyZg1COc` ₹17,699 (1769900 paise, monthly, 200 leads), GROWTH `plan_TzZx6i9gxjn14t` ₹41,299 (4129900, 600 leads), PRO `plan_TzZx7HGbGReXSR` ₹70,799 (7079900, 1200 leads). Matches `server/.env` and `config/plans.ts`.
+- Prod `GET /health/integrations` → `razorpay.configured: true, missingVars: []`; `GET /health/razorpay` → `razorpayAuth.ok: true` (`rzp_live_TzZts` prefix).
+- Signature proof against prod: `scratch-cjs/test-webhook-sig.cjs` → valid signature POST `/api/v1/webhooks/razorpay` **200 `{"status":"received"}`**, bad signature **401**.
+- User to do in Razorpay dashboard: Settings → Webhooks → Add New Webhook; URL `https://leadbridge-zy4o.onrender.com/api/v1/webhooks/razorpay`; secret = `RAZORPAY_WEBHOOK_SECRET` (read from Render env or `server/.env`; not posted in chat); events: `subscription.charged`, `subscription.cancelled`, `subscription.pending`, `subscription.halted`, `subscription.completed`, `payment.failed`, `invoice.paid`. Tier decision: **Growth** (₹41,299 incl. GST; charges today), pay by eMandate/NetBanking, not UPI AutoPay (₹15,000 recurring cap).
+- Still open from the previous turn: `git push` failed (no GitHub credentials on this machine). Commits `6d6ebf0` and `e05c355` are local only; Render runs the old build until a push happens.
+
+**2026-12-29 — Payment flow deferred (user has no card details right now).**
+- Reminder for next session: **D1 webhook creation in Razorpay dashboard, D2 real customer payment, D3 money-loop verify** are still open and need the user's card details. Nothing to build in code for them yet. The endpoint signature proof already passed (200 valid / 401 bad).
+- Next unblocked task chosen: **task 19 (G2) visual pass** — browser check of the customer pages at desktop and 390px.
+
+
+**2026-12-30 — Task 19 (G2) visual pass, agent half.**
+- Tool: headless Chrome + CDP (`scratch-cjs/visual-pass.cjs`), throwaway client `sales@gstechno.info` on `https://leadbridge-seven.vercel.app`, screenshots in `scratch-cjs/visual-pass/` (9 PNGs).
+- Desktop 1440×900: `/auth/login`, `/dashboard`, `/dashboard/leads`, `/dashboard/billing`, `/dashboard/settings` all load clean, dark palette consistent, no page horizontal overflow, no cut controls. Dashboard shows trial banner ("19 days remaining"), stat cards, activity chart, status donut, hot leads. Billing shows Growth/TRIAL, 1/500 calls, ₹14,999 / ₹34,999 / ₹59,999 plans (+GST). Settings profile prefilled.
+- 390×844: all four pages have `scrollWidth === innerWidth` (no page horizontal scroll). Bottom nav: Dashboard, Leads, Calls, Bookings, More. More opens the drawer with a **Billing** link in the "YOUR PLAN" card → Billing is 2 taps. Header search placeholder clips to "Search leads... (Enter t". Leads table scrolls sideways inside its card (Phone column clipped, scrollbar at the bottom of the card). Billing tabs cut "Usage & History"; Settings tabs cut "Privacy & Data". Leads row "..." buttons are 24px (14 buttons under 28px, desktop and mobile).
+- Bug found and fixed: `Sidebar.tsx` active check used `pathname.startsWith(item.href + "/")`, so the Dashboard item (`/dashboard`) highlighted on every `/dashboard/*` page next to the real page. Now exact match for `/dashboard` and `/admin/dashboard`. Frontend `tsc --noEmit` passed; committed locally (not pushed).
+- Not yet ticked: **G4** and the user's own desktop/mobile eyeball. Clipped strips in the 390px view are recorded, not yet fixed.
