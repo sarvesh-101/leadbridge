@@ -289,7 +289,7 @@ enquiry and gets a call — with zero database edits from us.
 
 ## Stage D — G2: one real paying customer
 
-### D1 Payments prep — *parallel*, YOU + ME · task 10 — ⏸ **DEFERRED 2026-12-29: waiting for card details**
+### D1 Payments prep — *parallel*, YOU + ME · task 10 — ✅ **DONE 2026-12-30**
 
 Can be done in any waiting window; nothing depends on the deploy.
 
@@ -314,8 +314,8 @@ not UPI AutoPay.
 **Done when:** good signature → 200, bad signature → 401, tier chosen.
 
 - [x] Plan IDs confirmed (2026-12-26 — Razorpay API 200: STARTER `plan_TzZx6AnyZg1COc` ₹17,699, GROWTH `plan_TzZx6i9gxjn14t` ₹41,299, PRO `plan_TzZx7HGbGReXSR` ₹70,799, monthly)
-- [ ] Webhook created, 7 events, 200/401 proof (endpoint proof done 2026-12-26: valid signature → 200 `{"status":"received"}`, bad signature → 401; dashboard webhook still to create)
-- [ ] Tier chosen (Growth)
+- [x] Webhook created, 7 events, 200/401 proof (2026-12-30 — Razorpay API shows webhook `TzncSMX9IEnN51` active, URL `https://leadbridge-zy4o.onrender.com/api/v1/webhooks/razorpay`, exact 7 events, secret set; two trailing spaces in the URL fixed via API PUT; signature proof re-run on prod: valid → 200, bad → 401)
+- [x] Tier chosen (Growth)
 
 ### D2 A real customer pays — **YOU**, with them · task 11 — ⏸ **DEFERRED 2026-12-29: waiting for card details**
 
@@ -394,10 +394,10 @@ a backup.
 
 ### G1 Rotate credentials — **YOU**, agent verifies · task 18
 
-- [ ] Admin password for `support@converza.tech` (via forgot-password)
-- [ ] Supabase DB password → update `DATABASE_URL` on Render **and** `server/.env`; agent rechecks health
-- [ ] `EMAIL_WEBHOOK_SECRET` → update Render **and** the mail provider; agent re-tests the 401
-- [ ] Push PAT from A3 revoked — agent confirms nothing in `git config` / `~/.git-credentials`
+- [x] Admin password for `support@converza.tech` (via forgot-password) — done 2027-01-02; user logged in with the new password, agent confirmed old values return 401
+- [ ] Supabase DB password → update `DATABASE_URL` on Render **and** `server/.env`; agent rechecks health — **SKIPPED 2027-01-02 (accepted risk)**: user keeps the current password (already rotated 2026-09-10; the only open exposure is the value in chat)
+- [x] `EMAIL_WEBHOOK_SECRET` → update Render **and** the mail provider; agent re-tests the 401 — done 2027-01-02 (new 48-hex value on Render; mail path is IMAP so no provider change)
+- [x] Push PAT from A3 revoked — agent confirms nothing in `git config` / `~/.git-credentials` — done 2027-01-02 (user deleted PATs on GitHub; agent checked: remote has no token, no credential helper, no `~/.git-credentials`, no `extraheader`)
 
 ### G2 Visual pass — YOU + ME, 30 min · task 19 — agent pass done 2026-12-30; user eyeball still open
 
@@ -1937,3 +1937,32 @@ never run in production). Then C2 email forwarding and C3 voice funding.
 - After push: `GET /health` → 200 `healthy`, database/redis/queues healthy; `GET /health/integrations` → razorpay configured, email forwarding configured (imap), voice_ai configured; only `sms_forwarding` unconfigured (C4, deferred).
 - Admin probes (`/admin/system/health`, re-dial 404) could not run: the admin password in old scratch scripts returns 401 `Invalid email or password` (likely already rotated). Needs the current admin password to finish the deploy check.
 - TODO for user: delete the PAT on the GitHub tokens page now.
+
+**2026-12-30 — Task 10 (D1) DONE: Razorpay webhook created and verified.**
+- User created the dashboard webhook with the 7 required events. Razorpay API `GET /v1/webhooks` confirms webhook `TzncSMX9IEnN51`: `active: true`, `secret_exists: true`, events exactly `subscription.charged`, `subscription.cancelled`, `subscription.pending`, `subscription.halted`, `subscription.completed`, `payment.failed`, `invoice.paid`.
+- Found and fixed a problem: the saved URL had two trailing spaces (`.../razorpay  `). `PUT /v1/webhooks/TzncSMX9IEnN51` (events as an object map) corrected it to `https://leadbridge-zy4o.onrender.com/api/v1/webhooks/razorpay`; re-read shows no spaces. Scripts: `scratch-cjs/razorpay-webhooks-check.cjs` / `scratch-cjs/razorpay-webhook-fixurl.cjs` (read keys from `server/.env`, never printed).
+- Signature proof re-run on prod (`scratch-cjs/test-webhook-sig.cjs`): valid signature → 200 `{"status":"received"}`, bad signature → 401.
+- Tier: **Growth** chosen. D1 ticked. Note: dashboard secret pairing is still only proven by a real delivery — watch Razorpay webhook logs during D2/D3.
+- Still open: **D2** (real customer pays, needs card details) and **D3** (money-loop verify, closes G2). User must still delete the exposed GitHub PAT. Admin password still unknown (401 on old scratch value).
+
+**2027-01-02 — Task 18 (G1) part 1 done: admin password rotated.**
+- User reset the `support@converza.tech` admin password via `/auth/forgot-password` and logged in with the new value (new password not recorded here).
+- Agent check on prod: `GET /health` → 200; `POST /auth/admin/login` with old values (`Support@2026`, `admin123!A`, old `admin@converza.tech`) → 401 each. The new password itself was not tested by the agent.
+- Remaining in task 18: part 2 Supabase DB password, part 3 `EMAIL_WEBHOOK_SECRET`, part 4 delete GitHub PATs.
+
+**2027-01-02 — Task 18 (G1) part 2 SKIPPED (accepted risk).**
+- User chose to keep the current Supabase DB password (the only one they can remember). Box moves to skipped with the reason recorded.
+- Fact for the record: the DB password was rotated on 2026-09-10, so the old git-history value is dead. The only open exposure is the value in chat.
+- Part 3 (`EMAIL_WEBHOOK_SECRET`) next: new 48-hex value written to `tmp/new-email-secret.txt` (gitignored), to be set on Render only (IMAP is the mail path, no provider uses the secret).
+
+**2027-01-02 — Task 18 (G1) part 3 done: `EMAIL_WEBHOOK_SECRET` rotated.**
+- New 48-hex secret set on Render by the user (Render deploy finished before the checks).
+- Prod checks: `GET /webhooks/email/status` → `configured: true`, `secured: true`; POST `/webhooks/email/incoming` with no secret → 401; wrong secret → 401; new secret + empty body → 200 `{"status":"ignored","reason":"no_sender"}` (no lead created); `/health` → 200.
+- Local temp file `tmp/new-email-secret.txt` deleted after the check. No mail-provider or `server/.env` change needed (IMAP poller path).
+- Remaining in task 18: part 4 delete GitHub PATs.
+
+**2027-01-02 — Task 18 (G1) part 4 done: GitHub PATs deleted.**
+- User deleted the classic and fine-grained PATs on GitHub.
+- Agent checked locally: `git remote -v` is plain `https://github.com/sarvesh-101/leadbridge.git` (no token in URL); `git config --list` has no `credential.helper`, no `http.*.extraheader`, no `insteadOf`; no `~/.git-credentials`; `.git/config` has no credentials; no `~/.config/gh/hosts.yml`.
+- Task 18 is complete (part 2 DB password is skipped as accepted risk). `DAILY-WORK.md` edits are still uncommitted; a push needs a new PAT or a browser login.
+- Next: task 19 user eyeball pass, then tick G4.
